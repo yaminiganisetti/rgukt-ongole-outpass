@@ -83,7 +83,6 @@ export function LoginPage() {
   const [serverError, setServerError] = useState('');
   const [staffRegSuccess, setStaffRegSuccess] = useState('');
   const [hostels, setHostels] = useState([]);
-  const [gates, setGates] = useState([]);
   const [idCardFront, setIdCardFront] = useState('');
   const [idCardBack, setIdCardBack] = useState('');
   const [undertakingLetter, setUndertakingLetter] = useState('');
@@ -128,9 +127,6 @@ export function LoginPage() {
       fullName: '',
       email: '',
       phone: '',
-      employeeCode: '',
-      hostelBlockId: '',
-      gateId: '',
       password: '',
       confirmPassword: '',
     },
@@ -139,28 +135,18 @@ export function LoginPage() {
   const selectedGender = registerForm.watch('gender');
 
   useEffect(() => {
-    if (!isRegisterMode) return;
+    if (!isRegisterMode || !isStudentTab || hostels.length > 0) return;
     let active = true;
-    if ((isStudentTab || selectedRole === 'WARDEN') && hostels.length === 0) {
-      api
-        .get('/auth/hostels', { _skipRefresh: true })
-        .then((res) => {
-          if (active) setHostels(res.data?.data?.hostels || []);
-        })
-        .catch(() => {});
-    }
-    if (selectedRole === 'SECURITY' && gates.length === 0) {
-      api
-        .get('/auth/gates', { _skipRefresh: true })
-        .then((res) => {
-          if (active) setGates(res.data?.data?.gates || []);
-        })
-        .catch(() => {});
-    }
+    api
+      .get('/auth/hostels', { _skipRefresh: true })
+      .then((res) => {
+        if (active) setHostels(res.data?.data?.hostels || []);
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
-  }, [isRegisterMode, isStudentTab, selectedRole, hostels.length, gates.length]);
+  }, [isRegisterMode, isStudentTab, hostels.length]);
 
   function switchRole(nextRole) {
     setSelectedRole(nextRole);
@@ -291,9 +277,6 @@ export function LoginPage() {
           fullName: values.fullName,
           email: values.email,
           phone: values.phone.replace(/[\s\-()]/g, ''),
-          employeeCode: values.employeeCode?.trim() || undefined,
-          hostelBlockId: selectedRole === 'WARDEN' && values.hostelBlockId ? values.hostelBlockId : undefined,
-          gateId: selectedRole === 'SECURITY' && values.gateId ? values.gateId : undefined,
           password: values.password,
         },
         { _skipRefresh: true }
@@ -350,7 +333,7 @@ export function LoginPage() {
 
       {/* Right Auth Panel */}
       <div className="flex-1 flex flex-col justify-center items-center px-5 py-8 sm:p-10 bg-surface-bg overflow-y-auto">
-        <div className={`w-full transition-all ${isRegisterMode ? 'max-w-[520px]' : 'max-w-[400px]'}`}>
+        <div className={`w-full transition-all ${isRegisterMode && isStudentTab ? 'max-w-[520px]' : 'max-w-[400px]'}`}>
           <div className="lg:hidden mb-6 flex items-center justify-center gap-2.5">
             <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white p-1 shadow-sm ring-1 ring-surface-border overflow-hidden">
               <img
@@ -471,100 +454,45 @@ export function LoginPage() {
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label htmlFor="staffEmail" className="block text-xs font-semibold text-slate-700 mb-1">
-                        Email
-                      </label>
-                      <div className="relative">
-                        <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          id="staffEmail"
-                          type="email"
-                          placeholder="name@rguktong.ac.in"
-                          className="input-field pl-10 py-2"
-                          {...staffRegisterForm.register('email')}
-                        />
-                      </div>
-                      {staffRegisterForm.formState.errors.email && (
-                        <p className="mt-1 text-xs text-brand-700">
-                          {staffRegisterForm.formState.errors.email.message}
-                        </p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label htmlFor="staffPhone" className="block text-xs font-semibold text-slate-700 mb-1">
-                        Phone Number
-                      </label>
-                      <div className="relative">
-                        <Phone className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          id="staffPhone"
-                          type="tel"
-                          placeholder="10-digit number"
-                          className="input-field pl-10 py-2"
-                          {...staffRegisterForm.register('phone')}
-                        />
-                      </div>
-                      {staffRegisterForm.formState.errors.phone && (
-                        <p className="mt-1 text-xs text-brand-700">
-                          {staffRegisterForm.formState.errors.phone.message}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label htmlFor="employeeCode" className="block text-xs font-semibold text-slate-700 mb-1">
-                        Employee ID (optional)
-                      </label>
+                  <div>
+                    <label htmlFor="staffEmail" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Email
+                    </label>
+                    <div className="relative">
+                      <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
-                        id="employeeCode"
-                        type="text"
-                        placeholder={selectedRole === 'WARDEN' ? 'e.g. WRD-102' : 'e.g. SEC-102'}
-                        className="input-field py-2 uppercase"
-                        {...staffRegisterForm.register('employeeCode')}
+                        id="staffEmail"
+                        type="email"
+                        placeholder="name@rguktong.ac.in"
+                        className="input-field pl-10 py-2"
+                        {...staffRegisterForm.register('email')}
                       />
                     </div>
+                    {staffRegisterForm.formState.errors.email && (
+                      <p className="mt-1 text-xs text-brand-700">
+                        {staffRegisterForm.formState.errors.email.message}
+                      </p>
+                    )}
+                  </div>
 
-                    {selectedRole === 'WARDEN' ? (
-                      <div>
-                        <label htmlFor="staffHostel" className="block text-xs font-semibold text-slate-700 mb-1">
-                          Hostel Block
-                        </label>
-                        <select
-                          id="staffHostel"
-                          className="input-field py-2"
-                          {...staffRegisterForm.register('hostelBlockId')}
-                        >
-                          <option value="">Select</option>
-                          {hostels.map((h) => (
-                            <option key={h.id} value={h.id}>
-                              {h.code}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    ) : (
-                      <div>
-                        <label htmlFor="staffGate" className="block text-xs font-semibold text-slate-700 mb-1">
-                          Assigned Gate
-                        </label>
-                        <select
-                          id="staffGate"
-                          className="input-field py-2"
-                          {...staffRegisterForm.register('gateId')}
-                        >
-                          <option value="">Select</option>
-                          {gates.map((g) => (
-                            <option key={g.id} value={g.id}>
-                              {g.code} · {g.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                  <div>
+                    <label htmlFor="staffPhone" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Phone Number
+                    </label>
+                    <div className="relative">
+                      <Phone className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="staffPhone"
+                        type="tel"
+                        placeholder="10-digit number"
+                        className="input-field pl-10 py-2"
+                        {...staffRegisterForm.register('phone')}
+                      />
+                    </div>
+                    {staffRegisterForm.formState.errors.phone && (
+                      <p className="mt-1 text-xs text-brand-700">
+                        {staffRegisterForm.formState.errors.phone.message}
+                      </p>
                     )}
                   </div>
 
