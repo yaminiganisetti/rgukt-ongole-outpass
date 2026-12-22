@@ -1,0 +1,83 @@
+const { sendSuccess } = require('../utils/errors');
+
+function createWardenController(wardenService) {
+  return {
+    async listRequests(req, res, next) {
+      try {
+        const result = await wardenService.listRequests({
+          userId: req.auth.userId,
+          query: req.query,
+        });
+        return sendSuccess(res, result.items, 'Warden outpass queue loaded', 200, result.pagination);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async getRequestById(req, res, next) {
+      try {
+        const data = await wardenService.getRequestById({
+          userId: req.auth.userId,
+          outpassId: req.params.id,
+        });
+        return sendSuccess(res, data, 'Outpass details loaded');
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async decideRequest(req, res, next) {
+      try {
+        const data = await wardenService.decideRequest({
+          userId: req.auth.userId,
+          outpassId: req.params.id,
+          decision: req.body.decision,
+          remarks: req.body.remarks,
+          isEmergencyOverride: Boolean(req.body.isEmergencyOverride),
+          req,
+        });
+        const msg =
+          req.body.decision === 'APPROVED'
+            ? 'Outpass approved and digital pass issued'
+            : 'Outpass rejected';
+        return sendSuccess(res, data, msg);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async decideExtension(req, res, next) {
+      try {
+        const data = await wardenService.decideExtension({
+          userId: req.auth.userId,
+          extensionId: req.params.id,
+          decision: req.body.decision,
+          remarks: req.body.remarks,
+          req,
+        });
+        return sendSuccess(res, data, `Extension ${req.body.decision.toLowerCase()}`);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async exportReport(req, res, next) {
+      try {
+        const { csv } = await wardenService.exportReportCsv({
+          userId: req.auth.userId,
+          query: req.query,
+        });
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="campuspass-warden-report-${new Date().toISOString().slice(0, 10)}.csv"`
+        );
+        return res.status(200).send(csv);
+      } catch (err) {
+        return next(err);
+      }
+    },
+  };
+}
+
+module.exports = { createWardenController };

@@ -1,0 +1,726 @@
+const crypto = require('crypto');
+const { AppError } = require('../utils/errors');
+const { createPassQrArtifacts } = require('../utils/qr');
+const {
+  ACTIVE_OUTPASS_STATUSES,
+  assertTransition,
+  buildTimeline,
+} = require('./outpass-state.service');
+
+function generatePassCode() {
+  const year = new Date().getUTCFullYear();
+  const num = crypto.randomInt(100000, 999999);
+  const tag = crypto.randomBytes(2).toString('hex').toUpperCase();
+  return `PASS-${year}-${num}-${tag}`;
+}
+
+function stripSensitivePass(record) {
+  if (!record) return null;
+  const { deletedAt: _del, ...safe } = record;
+  if (safe.digitalPass) {
+    const { qrTokenHash: _h, ...safePass } = safe.digitalPass;
+    safe.digitalPass = safePass;
+  }
+  return safe;
+}
+
+function escapeCsvCell(value) {
+  let str = value === null || value === undefined ? '' : String(value);
+  // Neutralize spreadsheet formula injection (CWE-1236)
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function createWardenService(prisma, auditService, notificationService) {
+  async function getWardenScope(userId) {
+    const staff = await prisma.staff.findUnique({
+      where: { userId },
+      include: {
+        user: { select: { id: true, fullName: true, email: true } },
+        assignments: {
+          where: { isActive: true, hostelBlockId: { not: null } },
+          include: { hostelBlock: { select: { id: true, code: true, name: true, curfewTime: true } } },
+        },
+      },
+    });
+    if (!staff || staff.deletedAt) {
+      throw new AppError(404, 'STAFF_PROFILE_NOT_FOUND', 'Warden profile not found');
+    }
+    const assignedBlockIds = staff.assignments.map((a) => a.hostelBlockId).filter(Boolean);
+    return {
+      staff,
+      assignedBlockIds,
+      assignedHostels: staff.assignments.map((a) => a.hostelBlock).filter(Boolean),
+    };
+  }
+
+  function assertHostelAccess(assignedBlockIds, targetBlockId) {
+    if (assignedBlockIds.length > 0 && (!targetBlockId || !assignedBlockIds.includes(targetBlockId))) {
+      throw new AppError(
+        403,
+        'HOSTEL_SCOPE_FORBIDDEN',
+        'You are not assigned to manage outpasses for this hostel block'
+      );
+    }
+  }
+
+  async function loadEmergencyPolicy() {
+    try {
+      const setting = await prisma.institutionSetting.findUnique({
+        where: { key: 'emergency_policy' },
+      });
+      const val = setting?.value || {};
+      return {
+        allowWardenOverride: val.allowWardenOverride !== false,
+        requireAuditReason: val.requireAuditReason !== false,
+        notifyParentsImmediately: val.notifyParentsImmediately !== false,
+      };
+    } catch {
+      return {
+        allowWardenOverride: true,
+        requireAuditReason: true,
+        notifyParentsImmediately: true,
+      };
+    }
+  }
+
+  function buildScopeWhere(scope, status) {
+    if (status) return { status };
+    switch (scope) {
+      case 'pending':
+        return { status: 'WARDEN_PENDING' };
+      case 'approved':
+        return { status: 'APPROVED' };
+      case 'rejected':
+        return { status: 'REJECTED' };
+      case 'active':
+        return { status: { in: ACTIVE_OUTPASS_STATUSES } };
+      case 'outside':
+        return { status: { in: ['OUTSIDE_CAMPUS', 'OVERDUE'] } };
+      case 'overdue':
+        return { status: 'OVERDUE' };
+      case 'emergency':
+        return { isEmergency: true };
+      default:
+        return {};
+    }
+  }
+
+  async function notifyLinkedParents({ tx, studentId, eventType, title, message, metadata }) {
+    const links = await tx.guardianLink.findMany({
+      where: { studentId, isActive: true, isVerified: true },
+      include: { parent: { select: { userId: true } } },
+    });
+    for (const l of links) {
+      if (l.parent?.userId) {
+        await notificationService.createInApp({
+          userId: l.parent.userId,
+          eventType,
+          title,
+          message,
+          metadata,
+          tx,
+        });
+      }
+    }
+  }
+
+  async function listRequests({ userId, query }) {
+    const { assignedBlockIds } = await getWardenScope(userId);
+    const { page = 1, limit = 15, scope = 'all', status, category, hostelBlockId, search } = query;
+
+    if (hostelBlockId) {
+      assertHostelAccess(assignedBlockIds, hostelBlockId);
+    }
+
+    const blockFilter = hostelBlockId
+      ? { hostelBlockId }
+      : assignedBlockIds.length > 0
+      ? { hostelBlockId: { in: assignedBlockIds } }
+      : {};
+
+    const where = {
+      deletedAt: null,
+      ...blockFilter,
+      ...buildScopeWhere(scope, status),
+      ...(category ? { category } : {}),
+      ...(search
+        ? {
+            OR: [
+              { requestCode: { contains: search, mode: 'insensitive' } },
+              { destination: { contains: search, mode: 'insensitive' } },
+              { reason: { contains: search, mode: 'insensitive' } },
+              { student: { rollNumber: { contains: search, mode: 'insensitive' } } },
+              { student: { user: { fullName: { contains: search, mode: 'insensitive' } } } },
+            ],
+          }
+        : {}),
+    };
+
+    const [total, items] = await Promise.all([
+      prisma.outpassRequest.count({ where }),
+      prisma.outpassRequest.findMany({
+        where,
+        orderBy: [{ isEmergency: 'desc' }, { createdAt: 'desc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+        include: {
+          student: {
+            select: {
+              id: true,
+              rollNumber: true,
+              departmentName: true,
+              academicYear: true,
+              isOutsideCampus: true,
+              user: { select: { fullName: true, email: true, phone: true } },
+              hostelBlock: { select: { id: true, code: true, name: true } },
+              hostelRoom: { select: { roomNumber: true } },
+            },
+          },
+          hostelBlock: { select: { id: true, code: true, name: true } },
+          digitalPass: {
+            select: { id: true, passCode: true, status: true, validFrom: true, validUntil: true, exitedAt: true, enteredAt: true },
+          },
+          approvals: {
+            orderBy: { createdAt: 'desc' },
+            select: { id: true, stage: true, decision: true, remarks: true, decidedAt: true },
+          },
+        },
+      }),
+    ]);
+
+    return {
+      items: items.map((item) => ({
+        ...stripSensitivePass(item),
+        canDecide: item.status === 'WARDEN_PENDING',
+        canEmergencyOverride:
+          (item.isEmergency || item.status === 'PARENT_TIMEOUT') &&
+          ['PARENT_PENDING', 'PARENT_TIMEOUT'].includes(item.status),
+      })),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    };
+  }
+
+  async function getRequestById({ userId, outpassId }) {
+    const { assignedBlockIds } = await getWardenScope(userId);
+    const record = await prisma.outpassRequest.findUnique({
+      where: { id: outpassId },
+      include: {
+        student: {
+          select: {
+            id: true,
+            userId: true,
+            rollNumber: true,
+            departmentName: true,
+            academicYear: true,
+            batch: true,
+            emergencyContact: true,
+            isOutsideCampus: true,
+            user: { select: { id: true, fullName: true, email: true, phone: true } },
+            hostelBlock: { select: { id: true, code: true, name: true, curfewTime: true } },
+            hostelRoom: { select: { roomNumber: true, floorNumber: true } },
+            guardianLinks: {
+              where: { isActive: true, isVerified: true },
+              select: {
+                id: true,
+                relation: true,
+                parent: { select: { user: { select: { fullName: true, phone: true, email: true } } } },
+              },
+            },
+          },
+        },
+        hostelBlock: { select: { id: true, code: true, name: true, curfewTime: true } },
+        approvals: {
+          orderBy: { createdAt: 'asc' },
+          include: { actor: { select: { id: true, fullName: true, role: true } } },
+        },
+        digitalPass: {
+          select: {
+            id: true,
+            passCode: true,
+            status: true,
+            validFrom: true,
+            validUntil: true,
+            exitedAt: true,
+            enteredAt: true,
+            revokedAt: true,
+            revokeReason: true,
+            createdAt: true,
+          },
+        },
+        extensions: {
+          orderBy: { createdAt: 'desc' },
+          include: { decidedBy: { select: { id: true, fullName: true, role: true } } },
+        },
+        movementLogs: {
+          orderBy: { scannedAt: 'asc' },
+          select: {
+            id: true,
+            movementType: true,
+            isSuccess: true,
+            rejectionCode: true,
+            scannedAt: true,
+            gate: { select: { code: true, name: true } },
+          },
+        },
+      },
+    });
+
+    if (!record || record.deletedAt) {
+      throw new AppError(404, 'OUTPASS_NOT_FOUND', 'Outpass request not found');
+    }
+
+    assertHostelAccess(assignedBlockIds, record.hostelBlockId || record.student?.hostelBlock?.id);
+
+    // Fetch previous outpasses for this student for context
+    const studentHistory = await prisma.outpassRequest.findMany({
+      where: {
+        studentId: record.studentId,
+        deletedAt: null,
+        id: { not: record.id },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 5,
+      select: {
+        id: true,
+        requestCode: true,
+        category: true,
+        destination: true,
+        departureAt: true,
+        expectedReturnAt: true,
+        status: true,
+      },
+    });
+
+    const safe = stripSensitivePass(record);
+    return {
+      ...safe,
+      studentHistory,
+      timeline: buildTimeline(safe),
+      canDecide: safe.status === 'WARDEN_PENDING',
+      canEmergencyOverride:
+        (safe.isEmergency || safe.status === 'PARENT_TIMEOUT') &&
+        ['PARENT_PENDING', 'PARENT_TIMEOUT'].includes(safe.status),
+    };
+  }
+
+  async function decideRequest({ userId, outpassId, decision, remarks, isEmergencyOverride = false, req }) {
+    const { assignedBlockIds } = await getWardenScope(userId);
+    const record = await prisma.outpassRequest.findUnique({
+      where: { id: outpassId },
+      include: {
+        student: {
+          select: {
+            id: true,
+            userId: true,
+            rollNumber: true,
+            hostelBlockId: true,
+            user: { select: { id: true, fullName: true } },
+          },
+        },
+        digitalPass: true,
+      },
+    });
+
+    if (!record || record.deletedAt) {
+      throw new AppError(404, 'OUTPASS_NOT_FOUND', 'Outpass request not found');
+    }
+
+    assertHostelAccess(assignedBlockIds, record.hostelBlockId || record.student.hostelBlockId);
+
+    const emergencyPolicy = await loadEmergencyPolicy();
+
+    if (isEmergencyOverride) {
+      if (!emergencyPolicy.allowWardenOverride) {
+        throw new AppError(
+          403,
+          'EMERGENCY_OVERRIDE_DISABLED',
+          'Emergency override is disabled by institutional policy'
+        );
+      }
+      if (!['PARENT_PENDING', 'PARENT_TIMEOUT'].includes(record.status)) {
+        throw new AppError(
+          409,
+          'OVERRIDE_NOT_APPLICABLE',
+          `Emergency override only applies to PARENT_PENDING or PARENT_TIMEOUT requests (current: ${record.status})`
+        );
+      }
+      if (!record.isEmergency && record.status !== 'PARENT_TIMEOUT') {
+        throw new AppError(
+          403,
+          'NOT_EMERGENCY_REQUEST',
+          'Emergency override cannot bypass parent approval on a standard non-emergency request'
+        );
+      }
+      if (!remarks || remarks.trim().length < 10) {
+        throw new AppError(
+          400,
+          'OVERRIDE_JUSTIFICATION_REQUIRED',
+          'Emergency override requires a written justification of at least 10 characters'
+        );
+      }
+    } else if (record.status !== 'WARDEN_PENDING') {
+      throw new AppError(
+        409,
+        'PARENT_APPROVAL_REQUIRED',
+        `Normal warden decisions require WARDEN_PENDING status (parent approved). Current status: ${record.status}`
+      );
+    }
+
+    const nextStatus = decision === 'APPROVED' ? 'APPROVED' : 'REJECTED';
+    if (isEmergencyOverride && decision === 'APPROVED') {
+      // Keep normal PARENT_PENDING -> APPROVED disallowed in the state machine;
+      // authorized emergency override explicitly validates the two-step path.
+      assertTransition(record.status, 'WARDEN_PENDING');
+      assertTransition('WARDEN_PENDING', 'APPROVED');
+    } else {
+      assertTransition(record.status, nextStatus);
+    }
+
+    const now = new Date();
+    const approvalStage = isEmergencyOverride ? 'EMERGENCY_OVERRIDE' : 'WARDEN';
+
+    // Generate cryptographically unforgeable opaque QR token — store ONLY SHA-256 hash in DB
+    const passCode = decision === 'APPROVED' ? generatePassCode() : null;
+    const qrArtifacts =
+      decision === 'APPROVED'
+        ? createPassQrArtifacts({ passCode, requestId: outpassId })
+        : null;
+    const qrTokenHash = qrArtifacts ? qrArtifacts.qrTokenHash : null;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const approval = await tx.approval.create({
+        data: {
+          requestId: outpassId,
+          stage: approvalStage,
+          decision,
+          actorUserId: userId,
+          remarks: remarks || null,
+          decidedAt: now,
+        },
+      });
+
+      let issuedPass = record.digitalPass || null;
+      if (decision === 'APPROVED' && !issuedPass) {
+        issuedPass = await tx.digitalPass.create({
+          data: {
+            passCode,
+            requestId: outpassId,
+            studentId: record.studentId,
+            qrTokenHash,
+            status: 'ACTIVE',
+            validFrom: record.departureAt,
+            validUntil: record.expectedReturnAt,
+          },
+        });
+      }
+
+      const next = await tx.outpassRequest.update({
+        where: { id: outpassId },
+        data: {
+          status: nextStatus,
+          wardenRespondedAt: now,
+          ...(isEmergencyOverride ? { emergencyOverride: true } : {}),
+        },
+        include: {
+          student: {
+            select: {
+              id: true,
+              rollNumber: true,
+              departmentName: true,
+              academicYear: true,
+              hostelBlock: { select: { code: true, name: true } },
+              hostelRoom: { select: { roomNumber: true } },
+              user: { select: { id: true, fullName: true, email: true, phone: true } },
+            },
+          },
+          hostelBlock: { select: { id: true, code: true, name: true } },
+          approvals: {
+            orderBy: { createdAt: 'asc' },
+            include: { actor: { select: { id: true, fullName: true, role: true } } },
+          },
+          digitalPass: {
+            select: {
+              id: true,
+              passCode: true,
+              status: true,
+              validFrom: true,
+              validUntil: true,
+              exitedAt: true,
+              enteredAt: true,
+              createdAt: true,
+            },
+          },
+          extensions: true,
+          movementLogs: true,
+        },
+      });
+
+      await notificationService.createInApp({
+        userId: record.student.userId,
+        eventType: decision === 'APPROVED' ? 'WARDEN_APPROVED' : 'WARDEN_REJECTED',
+        title:
+          decision === 'APPROVED'
+            ? `Outpass Approved (${record.requestCode})`
+            : `Outpass Rejected (${record.requestCode})`,
+        message:
+          decision === 'APPROVED'
+            ? `Your outpass has been approved by the hostel warden after confirmation. Both OUT QR and IN QR codes (${passCode}) are now ready.`
+            : `Your outpass was rejected by the hostel warden. Remarks: ${remarks}`,
+        metadata: { outpassId, requestCode: record.requestCode, passCode, isEmergencyOverride },
+        tx,
+      });
+
+      if (emergencyPolicy.notifyParentsImmediately || !isEmergencyOverride) {
+        await notifyLinkedParents({
+          tx,
+          studentId: record.studentId,
+          eventType: isEmergencyOverride
+            ? 'EMERGENCY_OVERRIDE'
+            : decision === 'APPROVED'
+            ? 'WARDEN_APPROVED'
+            : 'WARDEN_REJECTED',
+          title: isEmergencyOverride
+            ? `Emergency Override: ${record.student.user.fullName} (${record.requestCode})`
+            : decision === 'APPROVED'
+            ? `Warden Approved: ${record.student.user.fullName}`
+            : `Warden Rejected: ${record.student.user.fullName}`,
+          message: isEmergencyOverride
+            ? `Hostel warden processed emergency override (${decision}) for ${record.requestCode}. Reason: ${remarks}`
+            : decision === 'APPROVED'
+            ? `Outpass ${record.requestCode} received final warden approval. Pass code: ${passCode}.`
+            : `Outpass ${record.requestCode} was rejected by the warden. Remarks: ${remarks}`,
+          metadata: { outpassId, requestCode: record.requestCode, isEmergencyOverride },
+        });
+      }
+
+      await auditService.log({
+        actorUserId: userId,
+        actorRole: 'WARDEN',
+        action: isEmergencyOverride
+          ? 'OUTPASS_EMERGENCY_OVERRIDE'
+          : decision === 'APPROVED'
+          ? 'OUTPASS_WARDEN_APPROVED'
+          : 'OUTPASS_WARDEN_REJECTED',
+        entityType: 'OUTPASS_REQUEST',
+        entityId: outpassId,
+        oldValues: { status: record.status },
+        newValues: {
+          status: nextStatus,
+          approvalId: approval.id,
+          passCode,
+          isEmergencyOverride,
+          remarks: remarks || null,
+        },
+        req,
+        tx,
+      });
+
+      return next;
+    });
+
+    const safe = stripSensitivePass(updated);
+    return {
+      ...safe,
+      timeline: buildTimeline(safe),
+      canDecide: false,
+      canEmergencyOverride: false,
+    };
+  }
+
+  async function decideExtension({ userId, extensionId, decision, remarks, req }) {
+    const { assignedBlockIds } = await getWardenScope(userId);
+    const ext = await prisma.outpassExtension.findUnique({
+      where: { id: extensionId },
+      include: {
+        request: {
+          include: {
+            student: { select: { id: true, userId: true, rollNumber: true, hostelBlockId: true, user: { select: { fullName: true } } } },
+            digitalPass: true,
+          },
+        },
+      },
+    });
+
+    if (!ext) {
+      throw new AppError(404, 'EXTENSION_NOT_FOUND', 'Extension request not found');
+    }
+    assertHostelAccess(assignedBlockIds, ext.request.hostelBlockId || ext.request.student.hostelBlockId);
+
+    if (ext.status !== 'PENDING') {
+      throw new AppError(409, 'EXTENSION_ALREADY_DECIDED', `Extension request is already ${ext.status}`);
+    }
+
+    const now = new Date();
+    const updated = await prisma.$transaction(async (tx) => {
+      const nextExt = await tx.outpassExtension.update({
+        where: { id: extensionId },
+        data: {
+          status: decision,
+          decidedByUserId: userId,
+          decisionRemarks: remarks || null,
+          decidedAt: now,
+          ...(decision === 'APPROVED' ? { approvedReturnAt: ext.requestedReturnAt } : {}),
+        },
+      });
+
+      if (decision === 'APPROVED') {
+        await tx.outpassRequest.update({
+          where: { id: ext.requestId },
+          data: {
+            expectedReturnAt: ext.requestedReturnAt,
+            ...(ext.request.status === 'OVERDUE' && ext.requestedReturnAt > now
+              ? { status: 'OUTSIDE_CAMPUS' }
+              : {}),
+          },
+        });
+        if (ext.request.digitalPass && ext.request.digitalPass.status === 'ACTIVE') {
+          await tx.digitalPass.update({
+            where: { id: ext.request.digitalPass.id },
+            data: { validUntil: ext.requestedReturnAt },
+          });
+        }
+      }
+
+      await notificationService.createInApp({
+        userId: ext.request.student.userId,
+        eventType: decision === 'APPROVED' ? 'EXTENSION_APPROVED' : 'EXTENSION_REJECTED',
+        title: `Extension ${decision === 'APPROVED' ? 'Approved' : 'Rejected'} (${ext.request.requestCode})`,
+        message:
+          decision === 'APPROVED'
+            ? `Your outpass return time has been extended.`
+            : `Your extension request was rejected. Remarks: ${remarks}`,
+        metadata: { outpassId: ext.requestId, extensionId },
+        tx,
+      });
+
+      await notifyLinkedParents({
+        tx,
+        studentId: ext.request.studentId,
+        eventType: decision === 'APPROVED' ? 'EXTENSION_APPROVED' : 'EXTENSION_REJECTED',
+        title: `Extension ${decision === 'APPROVED' ? 'Approved' : 'Rejected'}: ${ext.request.student.user.fullName}`,
+        message: `Extension request for ${ext.request.requestCode} was ${decision.toLowerCase()}.`,
+        metadata: { outpassId: ext.requestId, extensionId },
+      });
+
+      await auditService.log({
+        actorUserId: userId,
+        actorRole: 'WARDEN',
+        action: decision === 'APPROVED' ? 'OUTPASS_EXTENSION_APPROVED' : 'OUTPASS_EXTENSION_REJECTED',
+        entityType: 'OUTPASS_EXTENSION',
+        entityId: extensionId,
+        oldValues: { expectedReturnAt: ext.previousExpectedReturn.toISOString() },
+        newValues: {
+          status: decision,
+          requestedReturnAt: ext.requestedReturnAt.toISOString(),
+          remarks: remarks || null,
+        },
+        req,
+        tx,
+      });
+
+      return nextExt;
+    });
+
+    return updated;
+  }
+
+  async function exportReportCsv({ userId, query }) {
+    const { assignedBlockIds } = await getWardenScope(userId);
+    const { scope = 'all', category, hostelBlockId, from, to } = query;
+
+    if (hostelBlockId) assertHostelAccess(assignedBlockIds, hostelBlockId);
+    const blockFilter = hostelBlockId
+      ? { hostelBlockId }
+      : assignedBlockIds.length > 0
+      ? { hostelBlockId: { in: assignedBlockIds } }
+      : {};
+
+    const dateFilter = {};
+    if (from) dateFilter.gte = new Date(from);
+    if (to) dateFilter.lte = new Date(to);
+
+    const rows = await prisma.outpassRequest.findMany({
+      where: {
+        deletedAt: null,
+        ...blockFilter,
+        ...buildScopeWhere(scope),
+        ...(category ? { category } : {}),
+        ...(Object.keys(dateFilter).length ? { createdAt: dateFilter } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 2000,
+      include: {
+        student: { select: { rollNumber: true, departmentName: true, user: { select: { fullName: true } } } },
+        hostelBlock: { select: { code: true } },
+        digitalPass: { select: { passCode: true, exitedAt: true, enteredAt: true } },
+      },
+    });
+
+    const headers = [
+      'Request Code',
+      'Roll Number',
+      'Student Name',
+      'Department',
+      'Hostel Block',
+      'Category',
+      'Destination',
+      'Status',
+      'Emergency Override',
+      'Departure (UTC)',
+      'Expected Return (UTC)',
+      'Pass Code',
+      'Actual Exit (UTC)',
+      'Actual Return (UTC)',
+    ];
+
+    const lines = [headers.map(escapeCsvCell).join(',')];
+    for (const r of rows) {
+      lines.push(
+        [
+          r.requestCode,
+          r.student?.rollNumber,
+          r.student?.user?.fullName,
+          r.student?.departmentName,
+          r.hostelBlock?.code,
+          r.category,
+          r.destination,
+          r.status,
+          r.emergencyOverride ? 'YES' : 'NO',
+          r.departureAt?.toISOString?.() || '',
+          r.expectedReturnAt?.toISOString?.() || '',
+          r.digitalPass?.passCode || '',
+          r.digitalPass?.exitedAt?.toISOString?.() || '',
+          r.digitalPass?.enteredAt?.toISOString?.() || '',
+        ]
+          .map(escapeCsvCell)
+          .join(',')
+      );
+    }
+
+    return {
+      csv: lines.join('\r\n'),
+      count: rows.length,
+    };
+  }
+
+  return {
+    listRequests,
+    getRequestById,
+    decideRequest,
+    decideExtension,
+    exportReportCsv,
+  };
+}
+
+module.exports = { createWardenService, escapeCsvCell };

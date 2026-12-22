@@ -1,0 +1,572 @@
+// =============================================================================
+// CampusPass - Smart Digital Outpass & Hostel Movement Management System
+// Database: PostgreSQL (Neon) via Prisma ORM
+// All timestamps stored in UTC; displayed in Asia/Kolkata on the client.
+// =============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  STUDENT
+  PARENT
+  WARDEN
+  SECURITY
+  ADMIN
+}
+
+enum OutpassCategory {
+  DAY_PASS
+  OVERNIGHT_PASS
+  WEEKEND_PASS
+  EMERGENCY_PASS
+  MEDICAL_PASS
+  OFFICIAL_COLLEGE_DUTY
+}
+
+enum OutpassStatus {
+  DRAFT
+  SUBMITTED
+  PARENT_PENDING
+  PARENT_TIMEOUT
+  WARDEN_PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  OUTSIDE_CAMPUS
+  OVERDUE
+  RETURNED
+  COMPLETED
+  EXPIRED
+}
+
+enum ApprovalStage {
+  PARENT
+  WARDEN
+  EMERGENCY_OVERRIDE
+}
+
+enum ApprovalDecision {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum MovementType {
+  EXIT
+  ENTRY
+}
+
+enum PassStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+  USED
+}
+
+enum ExtensionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum NotificationChannel {
+  IN_APP
+  PUSH
+  EMAIL
+  SMS
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  DELIVERED
+  FAILED
+}
+
+enum GuardianRelation {
+  FATHER
+  MOTHER
+  LEGAL_GUARDIAN
+  LOCAL_GUARDIAN
+}
+
+model User {
+  id                  String    @id @default(uuid()) @db.Uuid
+  email               String    @unique @db.VarChar(255)
+  phone               String?   @unique @db.VarChar(20)
+  passwordHash        String    @map("password_hash")
+  fullName            String    @map("full_name") @db.VarChar(150)
+  role                UserRole
+  avatarUrl           String?   @map("avatar_url")
+  isActive            Boolean   @default(true) @map("is_active")
+  emailVerifiedAt     DateTime? @map("email_verified_at") @db.Timestamptz(3)
+  failedLoginAttempts Int       @default(0) @map("failed_login_attempts")
+  lockedUntil         DateTime? @map("locked_until") @db.Timestamptz(3)
+  lastLoginAt         DateTime? @map("last_login_at") @db.Timestamptz(3)
+  passwordChangedAt   DateTime? @map("password_changed_at") @db.Timestamptz(3)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt           DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  studentProfile Student?
+  parentProfile  Parent?
+  staffProfile   Staff?
+
+  sessions              Session[]
+  passwordResetTokens   PasswordResetToken[]
+  approvalsDecided      Approval[]           @relation("ApprovalActor")
+  notifications         Notification[]
+  auditLogs             AuditLog[]           @relation("AuditActor")
+  extensionsDecided     OutpassExtension[]   @relation("ExtensionDecider")
+  settingsUpdated       InstitutionSetting[] @relation("SettingsUpdater")
+  guardianLinksVerified GuardianLink[]       @relation("GuardianVerifier")
+
+  @@index([role, isActive])
+  @@index([deletedAt])
+  @@map("users")
+}
+
+model Session {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  refreshTokenHash String    @unique @map("refresh_token_hash") @db.VarChar(128)
+  tokenFamily      String    @map("token_family") @db.Uuid
+  userAgent        String?   @map("user_agent") @db.VarChar(500)
+  ipAddress        String?   @map("ip_address") @db.VarChar(64)
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revokeReason     String?   @map("revoke_reason") @db.VarChar(100)
+  lastUsedAt       DateTime? @map("last_used_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([tokenFamily])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.VarChar(128)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  ipAddress String?   @map("ip_address") @db.VarChar(64)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, usedAt])
+  @@index([expiresAt])
+  @@map("password_reset_tokens")
+}
+
+model Department {
+  id        String    @id @default(uuid()) @db.Uuid
+  code      String    @unique @db.VarChar(20)
+  name      String    @db.VarChar(150)
+  isActive  Boolean   @default(true) @map("is_active")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  students Student[]
+
+  @@map("departments")
+}
+
+model HostelBlock {
+  id             String    @id @default(uuid()) @db.Uuid
+  code           String    @unique @db.VarChar(20)
+  name           String    @db.VarChar(120)
+  genderCategory String?   @map("gender_category") @db.VarChar(30)
+  totalFloors    Int       @default(1) @map("total_floors")
+  curfewTime     String    @default("21:00") @map("curfew_time") @db.VarChar(5)
+  isActive       Boolean   @default(true) @map("is_active")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  rooms            HostelRoom[]
+  students         Student[]
+  staffAssignments StaffAssignment[]
+  outpassRequests  OutpassRequest[]
+
+  @@index([isActive, deletedAt])
+  @@map("hostel_blocks")
+}
+
+model HostelRoom {
+  id            String    @id @default(uuid()) @db.Uuid
+  hostelBlockId String    @map("hostel_block_id") @db.Uuid
+  roomNumber    String    @map("room_number") @db.VarChar(20)
+  floorNumber   Int       @default(1) @map("floor_number")
+  capacity      Int       @default(3)
+  isActive      Boolean   @default(true) @map("is_active")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  hostelBlock HostelBlock @relation(fields: [hostelBlockId], references: [id], onDelete: Restrict)
+  students    Student[]
+
+  @@unique([hostelBlockId, roomNumber])
+  @@index([hostelBlockId, isActive])
+  @@map("hostel_rooms")
+}
+
+model Gate {
+  id        String    @id @default(uuid()) @db.Uuid
+  code      String    @unique @db.VarChar(20)
+  name      String    @db.VarChar(120)
+  location  String?   @db.VarChar(255)
+  isActive  Boolean   @default(true) @map("is_active")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  staffAssignments StaffAssignment[]
+  movementLogs     MovementLog[]
+
+  @@index([isActive, deletedAt])
+  @@map("gates")
+}
+
+model Student {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @unique @map("user_id") @db.Uuid
+  rollNumber       String    @unique @map("roll_number") @db.VarChar(40)
+  departmentId     String?   @map("department_id") @db.Uuid
+  departmentName   String    @map("department_name") @db.VarChar(120)
+  academicYear     String    @map("academic_year") @db.VarChar(20)
+  batch            String?   @db.VarChar(20)
+  hostelBlockId    String?   @map("hostel_block_id") @db.Uuid
+  hostelRoomId     String?   @map("hostel_room_id") @db.Uuid
+  emergencyContact String?   @map("emergency_contact") @db.VarChar(20)
+  homeAddress      String?   @map("home_address")
+  photoUrl         String?   @map("photo_url")
+  isOutsideCampus  Boolean   @default(false) @map("is_outside_campus")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt        DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  department  Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  hostelBlock HostelBlock? @relation(fields: [hostelBlockId], references: [id], onDelete: SetNull)
+  hostelRoom  HostelRoom?  @relation(fields: [hostelRoomId], references: [id], onDelete: SetNull)
+
+  guardianLinks   GuardianLink[]
+  outpassRequests OutpassRequest[]
+  digitalPasses   DigitalPass[]
+  movementLogs    MovementLog[]
+
+  @@index([hostelBlockId, isOutsideCampus])
+  @@index([departmentId, academicYear])
+  @@index([deletedAt])
+  @@map("students")
+}
+
+model Parent {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @unique @map("user_id") @db.Uuid
+  occupation     String?   @db.VarChar(120)
+  alternatePhone String?   @map("alternate_phone") @db.VarChar(20)
+  address        String?
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  guardianLinks GuardianLink[]
+
+  @@index([deletedAt])
+  @@map("parents")
+}
+
+model GuardianLink {
+  id         String           @id @default(uuid()) @db.Uuid
+  studentId  String           @map("student_id") @db.Uuid
+  parentId   String           @map("parent_id") @db.Uuid
+  relation   GuardianRelation @default(LEGAL_GUARDIAN)
+  isPrimary  Boolean          @default(false) @map("is_primary")
+  isVerified Boolean          @default(false) @map("is_verified")
+  verifiedBy String?          @map("verified_by") @db.Uuid
+  verifiedAt DateTime?        @map("verified_at") @db.Timestamptz(3)
+  isActive   Boolean          @default(true) @map("is_active")
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  student  Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  parent   Parent  @relation(fields: [parentId], references: [id], onDelete: Restrict)
+  verifier User?   @relation("GuardianVerifier", fields: [verifiedBy], references: [id], onDelete: SetNull)
+
+  @@unique([studentId, parentId])
+  @@index([parentId, isVerified, isActive])
+  @@index([studentId, isPrimary])
+  @@map("guardian_links")
+}
+
+model Staff {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @unique @map("user_id") @db.Uuid
+  employeeCode String    @unique @map("employee_code") @db.VarChar(40)
+  designation  String    @db.VarChar(120)
+  department   String?   @db.VarChar(120)
+  shiftInfo    String?   @map("shift_info") @db.VarChar(100)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  user         User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  assignments  StaffAssignment[]
+  movementLogs MovementLog[]     @relation("ScannedByStaff")
+
+  @@index([deletedAt])
+  @@map("staff")
+}
+
+model StaffAssignment {
+  id            String    @id @default(uuid()) @db.Uuid
+  staffId       String    @map("staff_id") @db.Uuid
+  hostelBlockId String?   @map("hostel_block_id") @db.Uuid
+  gateId        String?   @map("gate_id") @db.Uuid
+  roleLabel     String?   @map("role_label") @db.VarChar(60)
+  isPrimary     Boolean   @default(false) @map("is_primary")
+  isActive      Boolean   @default(true) @map("is_active")
+  assignedAt    DateTime  @default(now()) @map("assigned_at") @db.Timestamptz(3)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  staff       Staff        @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  hostelBlock HostelBlock? @relation(fields: [hostelBlockId], references: [id], onDelete: Restrict)
+  gate        Gate?        @relation(fields: [gateId], references: [id], onDelete: Restrict)
+
+  @@index([staffId, isActive])
+  @@index([hostelBlockId, isActive])
+  @@index([gateId, isActive])
+  @@map("staff_assignments")
+}
+
+model OutpassRequest {
+  id                 String          @id @default(uuid()) @db.Uuid
+  requestCode        String          @unique @map("request_code") @db.VarChar(32)
+  studentId          String          @map("student_id") @db.Uuid
+  hostelBlockId      String?         @map("hostel_block_id") @db.Uuid
+  category           OutpassCategory
+  reason             String
+  destination        String          @db.VarChar(255)
+  departureAt        DateTime        @map("departure_at") @db.Timestamptz(3)
+  expectedReturnAt   DateTime        @map("expected_return_at") @db.Timestamptz(3)
+  emergencyContact   String          @map("emergency_contact") @db.VarChar(20)
+  remarks            String?
+  status             OutpassStatus   @default(DRAFT)
+  isEmergency        Boolean         @default(false) @map("is_emergency")
+  emergencyOverride  Boolean         @default(false) @map("emergency_override")
+  parentDeadlineAt   DateTime?       @map("parent_deadline_at") @db.Timestamptz(3)
+  parentRespondedAt  DateTime?       @map("parent_responded_at") @db.Timestamptz(3)
+  wardenRespondedAt  DateTime?       @map("warden_responded_at") @db.Timestamptz(3)
+  cancelledAt        DateTime?       @map("cancelled_at") @db.Timestamptz(3)
+  cancellationReason String?         @map("cancellation_reason")
+  submittedAt        DateTime?       @map("submitted_at") @db.Timestamptz(3)
+  overdueDetectedAt  DateTime?       @map("overdue_detected_at") @db.Timestamptz(3)
+  completedAt        DateTime?       @map("completed_at") @db.Timestamptz(3)
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt          DateTime?       @map("deleted_at") @db.Timestamptz(3)
+
+  student     Student      @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  hostelBlock HostelBlock? @relation(fields: [hostelBlockId], references: [id], onDelete: SetNull)
+
+  approvals    Approval[]
+  digitalPass  DigitalPass?
+  movementLogs MovementLog[]
+  extensions   OutpassExtension[]
+
+  @@index([studentId, status])
+  @@index([hostelBlockId, status])
+  @@index([status, expectedReturnAt])
+  @@index([status, parentDeadlineAt])
+  @@index([isEmergency, status])
+  @@index([deletedAt])
+  @@map("outpass_requests")
+}
+
+model Approval {
+  id          String           @id @default(uuid()) @db.Uuid
+  requestId   String           @map("request_id") @db.Uuid
+  stage       ApprovalStage
+  decision    ApprovalDecision @default(PENDING)
+  actorUserId String           @map("actor_user_id") @db.Uuid
+  remarks     String?
+  decidedAt   DateTime?        @map("decided_at") @db.Timestamptz(3)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  request OutpassRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  actor   User           @relation("ApprovalActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([requestId, stage])
+  @@index([actorUserId, decision])
+  @@map("approvals")
+}
+
+model DigitalPass {
+  id           String     @id @default(uuid()) @db.Uuid
+  passCode     String     @unique @map("pass_code") @db.VarChar(32)
+  requestId    String     @unique @map("request_id") @db.Uuid
+  studentId    String     @map("student_id") @db.Uuid
+  qrTokenHash  String     @unique @map("qr_token_hash") @db.VarChar(128)
+  status       PassStatus @default(ACTIVE)
+  validFrom    DateTime   @map("valid_from") @db.Timestamptz(3)
+  validUntil   DateTime   @map("valid_until") @db.Timestamptz(3)
+  exitedAt     DateTime?  @map("exited_at") @db.Timestamptz(3)
+  enteredAt    DateTime?  @map("entered_at") @db.Timestamptz(3)
+  revokedAt    DateTime?  @map("revoked_at") @db.Timestamptz(3)
+  revokeReason String?    @map("revoke_reason")
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  request      OutpassRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  student      Student        @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  movementLogs MovementLog[]
+
+  @@index([studentId, status])
+  @@index([status, validUntil])
+  @@map("digital_passes")
+}
+
+model MovementLog {
+  id               String       @id @default(uuid()) @db.Uuid
+  requestId        String?      @map("request_id") @db.Uuid
+  digitalPassId    String?      @map("digital_pass_id") @db.Uuid
+  studentId        String?      @map("student_id") @db.Uuid
+  gateId           String       @map("gate_id") @db.Uuid
+  scannedByStaffId String       @map("scanned_by_staff_id") @db.Uuid
+  movementType     MovementType @map("movement_type")
+  isSuccess        Boolean      @map("is_success")
+  rejectionCode    String?      @map("rejection_code") @db.VarChar(60)
+  remarks          String?
+  isManualOverride Boolean      @default(false) @map("is_manual_override")
+  scannedAt        DateTime     @default(now()) @map("scanned_at") @db.Timestamptz(3)
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  request   OutpassRequest? @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  pass      DigitalPass?    @relation(fields: [digitalPassId], references: [id], onDelete: Restrict)
+  student   Student?        @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  gate      Gate            @relation(fields: [gateId], references: [id], onDelete: Restrict)
+  scannedBy Staff           @relation("ScannedByStaff", fields: [scannedByStaffId], references: [id], onDelete: Restrict)
+
+  @@index([studentId, scannedAt])
+  @@index([digitalPassId, movementType, isSuccess])
+  @@index([gateId, scannedAt])
+  @@index([scannedByStaffId, scannedAt])
+  @@map("movement_logs")
+}
+
+model Notification {
+  id                String              @id @default(uuid()) @db.Uuid
+  userId            String              @map("user_id") @db.Uuid
+  eventType         String              @map("event_type") @db.VarChar(80)
+  title             String              @db.VarChar(180)
+  message           String
+  channel           NotificationChannel @default(IN_APP)
+  status            NotificationStatus  @default(PENDING)
+  isRead            Boolean             @default(false) @map("is_read")
+  readAt            DateTime?           @map("read_at") @db.Timestamptz(3)
+  providerMessageId String?             @map("provider_message_id") @db.VarChar(255)
+  retryCount        Int                 @default(0) @map("retry_count")
+  lastError         String?             @map("last_error")
+  metadata          Json?
+  sentAt            DateTime?           @map("sent_at") @db.Timestamptz(3)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@index([status, retryCount])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id          String    @id @default(uuid()) @db.Uuid
+  actorUserId String?   @map("actor_user_id") @db.Uuid
+  actorRole   UserRole? @map("actor_role")
+  action      String    @db.VarChar(100)
+  entityType  String    @map("entity_type") @db.VarChar(60)
+  entityId    String?   @map("entity_id") @db.VarChar(64)
+  oldValues   Json?     @map("old_values")
+  newValues   Json?     @map("new_values")
+  ipAddress   String?   @map("ip_address") @db.VarChar(64)
+  userAgent   String?   @map("user_agent") @db.VarChar(500)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  actor User? @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([actorUserId, createdAt])
+  @@index([entityType, entityId])
+  @@index([action, createdAt])
+  @@map("audit_logs")
+}
+
+model OutpassExtension {
+  id                     String          @id @default(uuid()) @db.Uuid
+  requestId              String          @map("request_id") @db.Uuid
+  previousExpectedReturn DateTime        @map("previous_expected_return") @db.Timestamptz(3)
+  requestedReturnAt      DateTime        @map("requested_return_at") @db.Timestamptz(3)
+  approvedReturnAt       DateTime?       @map("approved_return_at") @db.Timestamptz(3)
+  reason                 String
+  status                 ExtensionStatus @default(PENDING)
+  decidedByUserId        String?         @map("decided_by_user_id") @db.Uuid
+  decisionRemarks        String?         @map("decision_remarks")
+  decidedAt              DateTime?       @map("decided_at") @db.Timestamptz(3)
+  createdAt              DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  request   OutpassRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  decidedBy User?          @relation("ExtensionDecider", fields: [decidedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([requestId, status])
+  @@map("outpass_extensions")
+}
+
+model InstitutionSetting {
+  id          String   @id @default(uuid()) @db.Uuid
+  key         String   @unique @db.VarChar(100)
+  value       Json
+  category    String   @default("GENERAL") @db.VarChar(50)
+  description String?
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  updatedBy User? @relation("SettingsUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([category])
+  @@map("institution_settings")
+}
+
+model Holiday {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @db.VarChar(150)
+  startDate   DateTime @map("start_date") @db.Date
+  endDate     DateTime @map("end_date") @db.Date
+  description String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([startDate, endDate, isActive])
+  @@map("holidays")
+}

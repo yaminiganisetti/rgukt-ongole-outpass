@@ -1,0 +1,749 @@
+const { env } = require('../config/env');
+const logger = require('../config/logger');
+const { AppError } = require('../utils/errors');
+const {
+  hashPassword,
+  verifyPassword,
+  generateSecureToken,
+  hashToken,
+  generateUuid,
+} = require('../utils/crypto');
+const { signAccessToken } = require('../utils/jwt');
+const { STUDENT_ID_PREFIX_REGEX, STUDENT_ID_FULL_REGEX } = require('../validators/auth.validators');
+
+const DUMMY_PASSWORD_HASH_PROMISE = hashPassword('TimingEqualizer@2026!');
+
+function sanitizeUser(user) {
+  if (!user) return null;
+  return {
+    id: user.id,
+    email: user.email,
+    phone: user.phone,
+    fullName: user.fullName,
+    role: user.role,
+    avatarUrl: user.avatarUrl,
+    isActive: user.isActive,
+    emailVerifiedAt: user.emailVerifiedAt,
+    lastLoginAt: user.lastLoginAt,
+    passwordChangedAt: user.passwordChangedAt,
+    createdAt: user.createdAt,
+  };
+}
+
+function createAuthService(prisma, auditService) {
+  async function loadUserProfile(userId) {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        phone: true,
+        fullName: true,
+        role: true,
+        avatarUrl: true,
+        isActive: true,
+        emailVerifiedAt: true,
+        lastLoginAt: true,
+        passwordChangedAt: true,
+        createdAt: true,
+        deletedAt: true,
+        studentProfile: {
+          select: {
+            id: true,
+            rollNumber: true,
+            departmentName: true,
+            academicYear: true,
+            batch: true,
+            emergencyContact: true,
+            isOutsideCampus: true,
+            hostelBlock: { select: { id: true, code: true, name: true, curfewTime: true } },
+            hostelRoom: { select: { id: true, roomNumber: true, floorNumber: true } },
+          },
+        },
+        parentProfile: {
+          select: {
+            id: true,
+            occupation: true,
+            alternatePhone: true,
+            guardianLinks: {
+              where: { isActive: true, isVerified: true },
+              select: {
+                id: true,
+                relation: true,
+                isPrimary: true,
+                student: {
+                  select: {
+                    id: true,
+                    rollNumber: true,
+                    departmentName: true,
+                    academicYear: true,
+                    isOutsideCampus: true,
+                    user: { select: { fullName: true, email: true } },
+                    hostelBlock: { select: { code: true, name: true } },
+                    hostelRoom: { select: { roomNumber: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+        staffProfile: {
+          select: {
+            id: true,
+            employeeCode: true,
+            designation: true,
+            department: true,
+            shiftInfo: true,
+            assignments: {
+              where: { isActive: true },
+              select: {
+                id: true,
+                roleLabel: true,
+                isPrimary: true,
+                hostelBlock: { select: { id: true, code: true, name: true } },
+                gate: { select: { id: true, code: true, name: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!user || user.deletedAt) return null;
+    const { deletedAt: _deleted, ...safe } = user;
+    return safe;
+  }
+
+  async function issueSessionAndTokens(user, req, existingFamily = null) {
+    const refreshToken = generateSecureToken(48);
+    const refreshTokenHash = hashToken(refreshToken);
+    const expiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000);
+    const tokenFamily = existingFamily || generateUuid();
+
+    const session = await prisma.session.create({
+      data: {
+        userId: user.id,
+        refreshTokenHash,
+        tokenFamily,
+        userAgent: req?.get?.('user-agent')?.slice(0, 500) || null,
+        ipAddress: req?.ip || req?.socket?.remoteAddress || null,
+        expiresAt,
+        lastUsedAt: new Date(),
+      },
+    });
+
+    const accessToken = signAccessToken({
+      userId: user.id,
+      role: user.role,
+      email: user.email,
+      sessionId: session.id,
+    });
+
+    return { accessToken, refreshToken, session };
+  }
+
+  async function login({ email, identifier, password, portalRole, req }) {
+    const rawIdentifier = String(identifier || email || '').trim();
+    const isEmailInput = rawIdentifier.includes('@');
+    let user = null;
+    let studentRecord = null;
+
+    if (!rawIdentifier) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'College ID or email address is required');
+    }
+
+    if (isEmailInput) {
+      const normalizedEmail = rawIdentifier.toLowerCase();
+      user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+      if (portalRole === 'STUDENT') {
+        const localPart = normalizedEmail.split('@')[0] || '';
+        if (!STUDENT_ID_PREFIX_REGEX.test(localPart)) {
+          throw new AppError(
+            403,
+            'INVALID_COLLEGE_ID',
+            'Student login only accepts College IDs or emails starting with O22, S22, R22, or N22.'
+          );
+        }
+      }
+    } else {
+      if (!STUDENT_ID_FULL_REGEX.test(rawIdentifier)) {
+        throw new AppError(
+          400,
+          'INVALID_COLLEGE_ID',
+          'Student College ID must start with O22, S22, R22, or N22.'
+        );
+      }
+      const normalizedRoll = rawIdentifier.toUpperCase();
+      studentRecord = await prisma.student.findUnique({
+        where: { rollNumber: normalizedRoll },
+        include: { user: true },
+      });
+      user = studentRecord?.user || null;
+    }
+
+    if (!user || user.deletedAt) {
+      await verifyPassword(await DUMMY_PASSWORD_HASH_PROMISE, password);
+      await auditService.log({
+        action: 'AUTH_LOGIN_FAILED',
+        entityType: 'USER',
+        newValues: { reason: isEmailInput ? 'UNKNOWN_EMAIL' : 'UNKNOWN_COLLEGE_ID' },
+        req,
+      });
+      throw new AppError(
+        401,
+        'INVALID_CREDENTIALS',
+        isEmailInput ? 'Invalid email or password' : 'Invalid College ID or password'
+      );
+    }
+
+    if (portalRole && user.role !== portalRole) {
+      throw new AppError(
+        403,
+        'ROLE_MISMATCH',
+        `This account belongs to the ${user.role} portal. Please select the matching role tab.`
+      );
+    }
+
+    if (user.role === 'STUDENT') {
+      if (!studentRecord && prisma.student?.findUnique) {
+        studentRecord = await prisma.student.findUnique({ where: { userId: user.id } });
+      }
+      const roll = studentRecord?.rollNumber || '';
+      const emailLocal = (user.email || '').split('@')[0] || '';
+      const hasValidRoll = STUDENT_ID_PREFIX_REGEX.test(roll);
+      const hasValidEmailPrefix = STUDENT_ID_PREFIX_REGEX.test(emailLocal);
+      if (!hasValidRoll && !hasValidEmailPrefix) {
+        await auditService.log({
+          actorUserId: user.id,
+          actorRole: user.role,
+          action: 'AUTH_LOGIN_COLLEGE_ID_BLOCKED',
+          entityType: 'USER',
+          entityId: user.id,
+          req,
+        });
+        throw new AppError(
+          403,
+          'INVALID_COLLEGE_ID',
+          'Student login only accepts College IDs starting with O22, S22, R22, or N22.'
+        );
+      }
+    }
+
+    if (user.lockedUntil && user.lockedUntil > new Date()) {
+      const remainingMinutes = Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60000);
+      await auditService.log({
+        actorUserId: user.id,
+        actorRole: user.role,
+        action: 'AUTH_LOGIN_LOCKED',
+        entityType: 'USER',
+        entityId: user.id,
+        req,
+      });
+      throw new AppError(
+        423,
+        'ACCOUNT_LOCKED',
+        `Account temporarily locked due to failed login attempts. Try again in ${remainingMinutes} minute(s).`
+      );
+    }
+
+    const passwordValid = await verifyPassword(user.passwordHash, password);
+    if (!passwordValid) {
+      const nextAttempts = user.failedLoginAttempts + 1;
+      const shouldLock = nextAttempts >= env.MAX_FAILED_LOGIN_ATTEMPTS;
+      const lockedUntil = shouldLock
+        ? new Date(Date.now() + env.ACCOUNT_LOCK_MINUTES * 60 * 1000)
+        : null;
+
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { failedLoginAttempts: shouldLock ? 0 : nextAttempts, lockedUntil },
+      });
+
+      await auditService.log({
+        actorUserId: user.id,
+        actorRole: user.role,
+        action: shouldLock ? 'AUTH_ACCOUNT_LOCKED' : 'AUTH_LOGIN_FAILED',
+        entityType: 'USER',
+        entityId: user.id,
+        newValues: { failedAttempts: nextAttempts, locked: shouldLock },
+        req,
+      });
+
+      if (shouldLock) {
+        throw new AppError(
+          423,
+          'ACCOUNT_LOCKED',
+          `Too many failed attempts. Account locked for ${env.ACCOUNT_LOCK_MINUTES} minutes.`
+        );
+      }
+      throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
+    }
+
+    if (!user.isActive) {
+      await auditService.log({
+        actorUserId: user.id,
+        actorRole: user.role,
+        action: 'AUTH_LOGIN_DEACTIVATED',
+        entityType: 'USER',
+        entityId: user.id,
+        req,
+      });
+      throw new AppError(
+        403,
+        'ACCOUNT_INACTIVE',
+        'Your account has been deactivated. Contact the administrator.'
+      );
+    }
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { failedLoginAttempts: 0, lockedUntil: null, lastLoginAt: new Date() },
+    });
+
+    const { accessToken, refreshToken, session } = await issueSessionAndTokens(user, req);
+    const profile = await loadUserProfile(user.id);
+
+    await auditService.log({
+      actorUserId: user.id,
+      actorRole: user.role,
+      action: 'AUTH_LOGIN_SUCCESS',
+      entityType: 'SESSION',
+      entityId: session.id,
+      req,
+    });
+
+    return { accessToken, refreshToken, sessionId: session.id, user: profile || sanitizeUser(user) };
+  }
+
+  async function refresh({ refreshToken, req }) {
+    if (!refreshToken) throw new AppError(401, 'REFRESH_REQUIRED', 'Refresh session is required');
+
+    const tokenHash = hashToken(refreshToken);
+    const existing = await prisma.session.findUnique({
+      where: { refreshTokenHash: tokenHash },
+      include: { user: true },
+    });
+    if (!existing) throw new AppError(401, 'INVALID_REFRESH_TOKEN', 'Invalid refresh session');
+
+    if (existing.revokedAt) {
+      await prisma.session.updateMany({
+        where: { tokenFamily: existing.tokenFamily, revokedAt: null },
+        data: { revokedAt: new Date(), revokeReason: 'TOKEN_REUSE_DETECTED' },
+      });
+      await auditService.log({
+        actorUserId: existing.userId,
+        actorRole: existing.user?.role || null,
+        action: 'AUTH_REFRESH_REUSE_DETECTED',
+        entityType: 'SESSION',
+        entityId: existing.id,
+        req,
+      });
+      throw new AppError(401, 'SESSION_COMPROMISED', 'Session revoked due to suspicious activity');
+    }
+
+    if (existing.expiresAt <= new Date()) {
+      await prisma.session.update({
+        where: { id: existing.id },
+        data: { revokedAt: new Date(), revokeReason: 'EXPIRED' },
+      });
+      throw new AppError(401, 'SESSION_EXPIRED', 'Session has expired. Please sign in again.');
+    }
+
+    if (!existing.user || existing.user.deletedAt || !existing.user.isActive) {
+      await prisma.session.update({
+        where: { id: existing.id },
+        data: { revokedAt: new Date(), revokeReason: 'ACCOUNT_INACTIVE' },
+      });
+      throw new AppError(403, 'ACCOUNT_INACTIVE', 'Account is deactivated or unavailable');
+    }
+
+    await prisma.session.update({
+      where: { id: existing.id },
+      data: { revokedAt: new Date(), revokeReason: 'ROTATED', lastUsedAt: new Date() },
+    });
+
+    const { accessToken, refreshToken: nextRefreshToken, session } = await issueSessionAndTokens(
+      existing.user,
+      req,
+      existing.tokenFamily
+    );
+    const profile = await loadUserProfile(existing.userId);
+    return {
+      accessToken,
+      refreshToken: nextRefreshToken,
+      sessionId: session.id,
+      user: profile || sanitizeUser(existing.user),
+    };
+  }
+
+  async function logout({ refreshToken, auth, req }) {
+    const now = new Date();
+    if (refreshToken) {
+      const session = await prisma.session.findUnique({ where: { refreshTokenHash: hashToken(refreshToken) } });
+      if (session && !session.revokedAt) {
+        await prisma.session.update({
+          where: { id: session.id },
+          data: { revokedAt: now, revokeReason: 'USER_LOGOUT' },
+        });
+      }
+    } else if (auth?.sessionId) {
+      await prisma.session.updateMany({
+        where: { id: auth.sessionId, userId: auth.userId, revokedAt: null },
+        data: { revokedAt: now, revokeReason: 'USER_LOGOUT' },
+      });
+    }
+    await auditService.log({
+      actorUserId: auth?.userId || null,
+      actorRole: auth?.role || null,
+      action: 'AUTH_LOGOUT',
+      entityType: 'SESSION',
+      entityId: auth?.sessionId || null,
+      req,
+    });
+  }
+
+  async function forgotPassword({ email, req }) {
+    const normalizedEmail = email.trim().toLowerCase();
+    const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+    let resetTokenForTest = null;
+
+    if (user && !user.deletedAt && user.isActive) {
+      await prisma.passwordResetToken.updateMany({
+        where: { userId: user.id, usedAt: null },
+        data: { usedAt: new Date() },
+      });
+      const rawToken = generateSecureToken(32);
+      const tokenHash = hashToken(rawToken);
+      const expiresAt = new Date(Date.now() + env.PASSWORD_RESET_TTL_MINUTES * 60 * 1000);
+      await prisma.passwordResetToken.create({
+        data: {
+          userId: user.id,
+          tokenHash,
+          expiresAt,
+          ipAddress: req?.ip || req?.socket?.remoteAddress || null,
+        },
+      });
+      await auditService.log({
+        actorUserId: user.id,
+        actorRole: user.role,
+        action: 'AUTH_PASSWORD_RESET_REQUESTED',
+        entityType: 'USER',
+        entityId: user.id,
+        req,
+      });
+      if (env.EMAIL_PROVIDER === 'console') {
+        logger.info('Password reset link generated (console email provider)', {
+          userId: user.id,
+          email: user.email,
+          resetUrl: `${env.FRONTEND_URL}/reset-password?token=${rawToken}`,
+        });
+      }
+      if (env.NODE_ENV === 'test') resetTokenForTest = rawToken;
+    }
+
+    return {
+      message: 'If an active account matches that email address, a password reset link has been sent.',
+      ...(resetTokenForTest ? { _testResetToken: resetTokenForTest } : {}),
+    };
+  }
+
+  async function resetPassword({ token, newPassword, req }) {
+    const resetRecord = await prisma.passwordResetToken.findUnique({
+      where: { tokenHash: hashToken(token) },
+      include: { user: true },
+    });
+    if (!resetRecord || resetRecord.usedAt || resetRecord.expiresAt <= new Date()) {
+      throw new AppError(400, 'INVALID_RESET_TOKEN', 'Password reset token is invalid or expired');
+    }
+    if (!resetRecord.user || resetRecord.user.deletedAt || !resetRecord.user.isActive) {
+      throw new AppError(403, 'ACCOUNT_INACTIVE', 'Account is deactivated or unavailable');
+    }
+
+    const passwordHash = await hashPassword(newPassword);
+    const now = new Date();
+    await prisma.$transaction(async (tx) => {
+      await tx.passwordResetToken.update({ where: { id: resetRecord.id }, data: { usedAt: now } });
+      await tx.user.update({
+        where: { id: resetRecord.userId },
+        data: { passwordHash, passwordChangedAt: now, failedLoginAttempts: 0, lockedUntil: null },
+      });
+      await tx.session.updateMany({
+        where: { userId: resetRecord.userId, revokedAt: null },
+        data: { revokedAt: now, revokeReason: 'PASSWORD_RESET' },
+      });
+    });
+
+    await auditService.log({
+      actorUserId: resetRecord.userId,
+      actorRole: resetRecord.user.role,
+      action: 'AUTH_PASSWORD_RESET_COMPLETED',
+      entityType: 'USER',
+      entityId: resetRecord.userId,
+      req,
+    });
+    return { message: 'Password has been reset successfully. Please sign in with your new password.' };
+  }
+
+  async function changePassword({ userId, currentSessionId, currentPassword, newPassword, req }) {
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.deletedAt || !user.isActive) {
+      throw new AppError(403, 'ACCOUNT_INACTIVE', 'Account is deactivated or unavailable');
+    }
+    if (!(await verifyPassword(user.passwordHash, currentPassword))) {
+      throw new AppError(400, 'INVALID_CURRENT_PASSWORD', 'Current password is incorrect');
+    }
+    if (currentPassword === newPassword) {
+      throw new AppError(400, 'PASSWORD_UNCHANGED', 'New password must be different from current password');
+    }
+
+    const passwordHash = await hashPassword(newPassword);
+    const now = new Date();
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: user.id }, data: { passwordHash, passwordChangedAt: now } });
+      await tx.session.updateMany({
+        where: { userId: user.id, revokedAt: null, id: { not: currentSessionId } },
+        data: { revokedAt: now, revokeReason: 'PASSWORD_CHANGED' },
+      });
+    });
+    await auditService.log({
+      actorUserId: user.id,
+      actorRole: user.role,
+      action: 'AUTH_PASSWORD_CHANGED',
+      entityType: 'USER',
+      entityId: user.id,
+      req,
+    });
+    return { message: 'Password updated successfully. Other active sessions were signed out.' };
+  }
+
+  async function listSessions(userId, currentSessionId) {
+    const sessions = await prisma.session.findMany({
+      where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, userAgent: true, ipAddress: true, createdAt: true, lastUsedAt: true, expiresAt: true },
+    });
+    return sessions.map((s) => ({ ...s, isCurrent: s.id === currentSessionId }));
+  }
+
+  async function revokeSession({ userId, role, sessionId, req }) {
+    const session = await prisma.session.findUnique({ where: { id: sessionId } });
+    if (!session || session.userId !== userId) {
+      throw new AppError(404, 'SESSION_NOT_FOUND', 'Session not found');
+    }
+    if (!session.revokedAt) {
+      await prisma.session.update({
+        where: { id: sessionId },
+        data: { revokedAt: new Date(), revokeReason: 'USER_REVOKED' },
+      });
+    }
+    await auditService.log({
+      actorUserId: userId,
+      actorRole: role,
+      action: 'AUTH_SESSION_REVOKED',
+      entityType: 'SESSION',
+      entityId: sessionId,
+      req,
+    });
+    return { message: 'Session revoked successfully' };
+  }
+
+  async function setUserActiveStatus({ targetUserId, isActive, reason, actor, req }) {
+    const target = await prisma.user.findUnique({ where: { id: targetUserId } });
+    if (!target || target.deletedAt) throw new AppError(404, 'USER_NOT_FOUND', 'User not found');
+    if (target.id === actor.userId && !isActive) {
+      throw new AppError(400, 'SELF_DEACTIVATION_FORBIDDEN', 'You cannot deactivate your own account');
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const u = await tx.user.update({
+        where: { id: targetUserId },
+        data: { isActive, ...(isActive ? { failedLoginAttempts: 0, lockedUntil: null } : {}) },
+        select: { id: true, email: true, fullName: true, role: true, isActive: true, updatedAt: true },
+      });
+      if (!isActive) {
+        await tx.session.updateMany({
+          where: { userId: targetUserId, revokedAt: null },
+          data: { revokedAt: new Date(), revokeReason: 'ADMIN_DEACTIVATED' },
+        });
+      }
+      return u;
+    });
+
+    await auditService.log({
+      actorUserId: actor.userId,
+      actorRole: actor.role,
+      action: isActive ? 'ADMIN_USER_ACTIVATED' : 'ADMIN_USER_DEACTIVATED',
+      entityType: 'USER',
+      entityId: targetUserId,
+      oldValues: { isActive: target.isActive },
+      newValues: { isActive, reason: reason || null },
+      req,
+    });
+    return updated;
+  }
+
+  async function listPublicHostels() {
+    if (!prisma.hostelBlock?.findMany) return [];
+    return prisma.hostelBlock.findMany({
+      where: { isActive: true, deletedAt: null },
+      orderBy: { code: 'asc' },
+      select: { id: true, code: true, name: true, curfewTime: true },
+    });
+  }
+
+  async function registerStudent({ payload, req }) {
+    const rollNumber = payload.rollNumber.trim().toUpperCase();
+    if (!STUDENT_ID_FULL_REGEX.test(rollNumber)) {
+      throw new AppError(
+        400,
+        'INVALID_COLLEGE_ID',
+        'College ID must start with O22, S22, R22, or N22.'
+      );
+    }
+
+    const email = (payload.email && payload.email.trim())
+      ? payload.email.trim().toLowerCase()
+      : `${rollNumber.toLowerCase()}@rguktong.ac.in`;
+
+    // Run duplicate checks, hostel lookup, and Argon2 hashing in parallel to minimize Neon latency
+    const [existingRoll, existingEmail, hostel, passwordHash] = await Promise.all([
+      prisma.student.findUnique({ where: { rollNumber }, select: { id: true } }),
+      prisma.user.findUnique({ where: { email }, select: { id: true } }),
+      payload.hostelBlockId
+        ? prisma.hostelBlock.findUnique({
+            where: { id: payload.hostelBlockId },
+            select: { id: true, code: true, name: true, curfewTime: true, isActive: true, deletedAt: true },
+          })
+        : Promise.resolve(null),
+      hashPassword(payload.password),
+    ]);
+
+    if (existingRoll) {
+      throw new AppError(409, 'COLLEGE_ID_EXISTS', 'An account with this College ID already exists.');
+    }
+    if (existingEmail) {
+      throw new AppError(409, 'EMAIL_EXISTS', 'An account with this email already exists.');
+    }
+
+    let hostelBlockId = null;
+    if (payload.hostelBlockId) {
+      if (!hostel || !hostel.isActive || hostel.deletedAt) {
+        throw new AppError(400, 'INVALID_HOSTEL', 'Selected hostel block is not available.');
+      }
+      hostelBlockId = hostel.id;
+    }
+
+    const now = new Date();
+    const emergencyContact = payload.emergencyContact?.trim() || null;
+    const refreshToken = generateSecureToken(48);
+    const refreshTokenHash = hashToken(refreshToken);
+    const tokenFamily = generateUuid();
+    const expiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000);
+
+    // Single atomic nested write creates User + Student + Session in one DB roundtrip
+    // (avoids interactive transaction overhead and eliminates extra profile/session queries)
+    const createdUser = await prisma.user.create({
+      data: {
+        fullName: payload.fullName.trim(),
+        email,
+        phone: null,
+        passwordHash,
+        role: 'STUDENT',
+        isActive: true,
+        emailVerifiedAt: now,
+        lastLoginAt: now,
+        studentProfile: {
+          create: {
+            rollNumber,
+            departmentName: 'Engineering',
+            academicYear: payload.academicYear || 'E1',
+            hostelBlockId,
+            emergencyContact,
+            isOutsideCampus: false,
+          },
+        },
+        sessions: {
+          create: {
+            refreshTokenHash,
+            tokenFamily,
+            userAgent: req?.get?.('user-agent')?.slice(0, 500) || null,
+            ipAddress: req?.ip || req?.socket?.remoteAddress || null,
+            expiresAt,
+            lastUsedAt: now,
+          },
+        },
+      },
+      select: {
+        id: true,
+        email: true,
+        phone: true,
+        fullName: true,
+        role: true,
+        avatarUrl: true,
+        isActive: true,
+        emailVerifiedAt: true,
+        lastLoginAt: true,
+        passwordChangedAt: true,
+        createdAt: true,
+        studentProfile: {
+          select: {
+            id: true,
+            rollNumber: true,
+            departmentName: true,
+            academicYear: true,
+            batch: true,
+            emergencyContact: true,
+            isOutsideCampus: true,
+            hostelBlock: { select: { id: true, code: true, name: true, curfewTime: true } },
+            hostelRoom: { select: { id: true, roomNumber: true, floorNumber: true } },
+          },
+        },
+        sessions: {
+          select: { id: true },
+          take: 1,
+          orderBy: { createdAt: 'desc' },
+        },
+      },
+    });
+
+    const sessionId = createdUser.sessions?.[0]?.id || generateUuid();
+    const { sessions: _sessions, ...profile } = createdUser;
+    const accessToken = signAccessToken({
+      userId: profile.id,
+      role: profile.role,
+      email: profile.email,
+      sessionId,
+    });
+
+    // Write audit log asynchronously so registration returns immediately
+    Promise.resolve(
+      auditService.log({
+        actorUserId: profile.id,
+        actorRole: 'STUDENT',
+        action: 'AUTH_STUDENT_REGISTERED',
+        entityType: 'USER',
+        entityId: profile.id,
+        newValues: { rollNumber, email, hostelBlockId },
+        req,
+      })
+    ).catch(() => {});
+
+    return { accessToken, refreshToken, sessionId, user: profile };
+  }
+
+  return {
+    loadUserProfile,
+    listPublicHostels,
+    registerStudent,
+    login,
+    refresh,
+    logout,
+    forgotPassword,
+    resetPassword,
+    changePassword,
+    listSessions,
+    revokeSession,
+    setUserActiveStatus,
+  };
+}
+
+module.exports = { createAuthService, sanitizeUser };

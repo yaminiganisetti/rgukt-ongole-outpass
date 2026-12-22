@@ -1,0 +1,120 @@
+const { sendSuccess } = require('../utils/errors');
+const { setRefreshCookie, clearRefreshCookie, readRefreshCookie } = require('../utils/cookies');
+
+function createAuthController(authService) {
+  return {
+    async listPublicHostels(_req, res, next) {
+      try {
+        const hostels = await authService.listPublicHostels();
+        return sendSuccess(res, { hostels }, 'Active hostel blocks loaded');
+      } catch (err) {
+        return next(err);
+      }
+    },
+    async register(req, res, next) {
+      try {
+        const result = await authService.registerStudent({ payload: req.body, req });
+        setRefreshCookie(res, result.refreshToken);
+        return sendSuccess(
+          res,
+          { accessToken: result.accessToken, sessionId: result.sessionId, user: result.user },
+          'Account created successfully',
+          201
+        );
+      } catch (err) {
+        return next(err);
+      }
+    },
+    async login(req, res, next) {
+      try {
+        const result = await authService.login({
+          email: req.body.email,
+          identifier: req.body.identifier,
+          password: req.body.password,
+          portalRole: req.body.portalRole,
+          req,
+        });
+        setRefreshCookie(res, result.refreshToken);
+        return sendSuccess(res, { accessToken: result.accessToken, sessionId: result.sessionId, user: result.user }, 'Signed in successfully');
+      } catch (err) {
+        return next(err);
+      }
+    },
+    async refresh(req, res, next) {
+      try {
+        const result = await authService.refresh({ refreshToken: readRefreshCookie(req), req });
+        setRefreshCookie(res, result.refreshToken);
+        return sendSuccess(res, { accessToken: result.accessToken, sessionId: result.sessionId, user: result.user }, 'Session refreshed');
+      } catch (err) {
+        clearRefreshCookie(res);
+        return next(err);
+      }
+    },
+    async logout(req, res, next) {
+      try {
+        await authService.logout({ refreshToken: readRefreshCookie(req), auth: req.auth || null, req });
+        clearRefreshCookie(res);
+        return sendSuccess(res, null, 'Signed out successfully');
+      } catch (err) {
+        return next(err);
+      }
+    },
+    async forgotPassword(req, res, next) {
+      try {
+        const result = await authService.forgotPassword({ email: req.body.email, req });
+        return sendSuccess(res, result, result.message);
+      } catch (err) {
+        return next(err);
+      }
+    },
+    async resetPassword(req, res, next) {
+      try {
+        const result = await authService.resetPassword({ token: req.body.token, newPassword: req.body.newPassword, req });
+        clearRefreshCookie(res);
+        return sendSuccess(res, null, result.message);
+      } catch (err) {
+        return next(err);
+      }
+    },
+    async me(req, res, next) {
+      try {
+        const profile = await authService.loadUserProfile(req.auth.userId);
+        return sendSuccess(res, { user: profile, sessionId: req.auth.sessionId }, 'Profile loaded');
+      } catch (err) {
+        return next(err);
+      }
+    },
+    async changePassword(req, res, next) {
+      try {
+        const result = await authService.changePassword({
+          userId: req.auth.userId,
+          currentSessionId: req.auth.sessionId,
+          currentPassword: req.body.currentPassword,
+          newPassword: req.body.newPassword,
+          req,
+        });
+        return sendSuccess(res, null, result.message);
+      } catch (err) {
+        return next(err);
+      }
+    },
+    async listSessions(req, res, next) {
+      try {
+        const sessions = await authService.listSessions(req.auth.userId, req.auth.sessionId);
+        return sendSuccess(res, { sessions }, 'Active sessions retrieved');
+      } catch (err) {
+        return next(err);
+      }
+    },
+    async revokeSession(req, res, next) {
+      try {
+        const result = await authService.revokeSession({ userId: req.auth.userId, role: req.auth.role, sessionId: req.params.id, req });
+        return sendSuccess(res, null, result.message);
+      } catch (err) {
+        return next(err);
+      }
+    },
+  };
+}
+
+module.exports = { createAuthController };

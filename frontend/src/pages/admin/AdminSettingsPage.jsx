@@ -1,0 +1,167 @@
+import { useCallback, useEffect, useState } from 'react';
+import { CalendarDays, Clock, Settings, Trash2 } from 'lucide-react';
+import { AppShell } from '../../components/layout/AppShell';
+import { Alert, Spinner } from '../../components/ui/Primitives';
+import { api, extractApiError } from '../../lib/api';
+
+export function AdminSettingsPage() {
+  const [settings, setSettings] = useState([]);
+  const [holidays, setHolidays] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const [busy, setBusy] = useState(null);
+  const [holidayForm, setHolidayForm] = useState({ name: '', startDate: '', endDate: '', description: '' });
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [s, h] = await Promise.all([api.get('/admin/settings'), api.get('/admin/holidays')]);
+      setSettings(s.data?.data || []);
+      setHolidays(h.data?.data || []);
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to load settings.'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { loadAll(); }, [loadAll]);
+
+  async function runJob(endpoint, label) {
+    setBusy(endpoint);
+    setError('');
+    setFeedback('');
+    try {
+      const res = await api.post(endpoint);
+      setFeedback(`${label}: ${res.data?.message || 'Completed'}`);
+    } catch (err) {
+      setError(extractApiError(err, `${label} failed.`));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function saveSetting(item, rawJson) {
+    setError('');
+    setFeedback('');
+    try {
+      const parsed = JSON.parse(rawJson);
+      await api.put(`/admin/settings/${item.key}`, { value: parsed, category: item.category, description: item.description });
+      setFeedback(`Setting "${item.key}" saved.`);
+      loadAll();
+    } catch (err) {
+      setError(err instanceof SyntaxError ? 'Invalid JSON value.' : extractApiError(err, 'Failed to save setting.'));
+    }
+  }
+
+  async function addHoliday(e) {
+    e.preventDefault();
+    setError('');
+    setFeedback('');
+    try {
+      await api.post('/admin/holidays', holidayForm);
+      setFeedback(`Holiday "${holidayForm.name}" added.`);
+      setHolidayForm({ name: '', startDate: '', endDate: '', description: '' });
+      loadAll();
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to create holiday.'));
+    }
+  }
+
+  async function removeHoliday(id) {
+    setError('');
+    setFeedback('');
+    try {
+      await api.delete(`/admin/holidays/${id}`);
+      setFeedback('Holiday removed.');
+      loadAll();
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to remove holiday.'));
+    }
+  }
+
+  return (
+    <AppShell
+      title="Policy & System Settings"
+      subtitle="Configure institutional rules, holiday calendar, and automated sweep jobs"
+      actions={
+        <button type="button" disabled={Boolean(busy)} onClick={() => runJob('/admin/jobs/overdue-scan', 'Overdue scan')} className="btn-primary py-1.5 px-3 text-xs">
+          <Clock className="h-3.5 w-3.5" />
+          <span>Detect overdue</span>
+        </button>
+      }
+    >
+      {error && <Alert tone="error" className="mb-5">{error}</Alert>}
+      {feedback && <Alert tone="success" className="mb-5">{feedback}</Alert>}
+
+      {loading ? (
+        <div className="py-16 flex justify-center"><Spinner size="lg" /></div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Institutional Policies */}
+          <section className="card-panel p-6 space-y-4">
+            <div className="flex items-center gap-2">
+              <Settings className="h-5 w-5 text-brand-700" />
+              <h2 className="text-base font-semibold text-slate-900">Institutional Rules</h2>
+            </div>
+            <div className="space-y-4">
+              {settings.map((s) => (
+                <SettingEditor key={s.key} item={s} onSave={saveSetting} />
+              ))}
+            </div>
+          </section>
+
+          {/* Holidays */}
+          <section className="card-panel p-6 space-y-4 h-fit">
+            <div className="flex items-center gap-2">
+              <CalendarDays className="h-5 w-5 text-brand-700" />
+              <h2 className="text-base font-semibold text-slate-900">Holiday Calendar</h2>
+            </div>
+            <form onSubmit={addHoliday} className="space-y-3">
+              <input required className="input-field" placeholder="Holiday name" value={holidayForm.name} onChange={(e) => setHolidayForm({ ...holidayForm, name: e.target.value })} />
+              <div className="grid grid-cols-2 gap-2">
+                <input required type="date" className="input-field" value={holidayForm.startDate} onChange={(e) => setHolidayForm({ ...holidayForm, startDate: e.target.value })} />
+                <input required type="date" className="input-field" value={holidayForm.endDate} onChange={(e) => setHolidayForm({ ...holidayForm, endDate: e.target.value })} />
+              </div>
+              <button type="submit" className="btn-primary py-2 text-sm">Add holiday</button>
+            </form>
+
+            <ul className="divide-y divide-surface-border text-sm pt-2">
+              {holidays.map((h) => (
+                <li key={h.id} className="py-2.5 flex items-center justify-between gap-2">
+                  <div>
+                    <p className="font-medium text-slate-900">{h.name}</p>
+                    <p className="text-xs text-surface-muted">
+                      {String(h.startDate).slice(0, 10)} → {String(h.endDate).slice(0, 10)}
+                    </p>
+                  </div>
+                  <button type="button" onClick={() => removeHoliday(h.id)} className="p-1.5 text-red-700 hover:bg-red-50 rounded-lg" aria-label="Delete holiday">
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      )}
+    </AppShell>
+  );
+}
+
+function SettingEditor({ item, onSave }) {
+  const [text, setText] = useState(JSON.stringify(item.value, null, 2));
+  return (
+    <div className="rounded-lg border border-surface-border p-3.5 space-y-2">
+      <div>
+        <p className="font-mono text-xs font-semibold text-slate-900">{item.key}</p>
+        {item.description && <p className="text-xs text-surface-muted">{item.description}</p>}
+      </div>
+      <textarea rows={3} className="input-field font-mono text-xs" value={text} onChange={(e) => setText(e.target.value)} />
+      <button type="button" onClick={() => onSave(item, text)} className="btn-secondary py-1.5 px-3 text-xs">
+        Save policy
+      </button>
+    </div>
+  );
+}
