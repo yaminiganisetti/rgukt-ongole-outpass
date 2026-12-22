@@ -10,7 +10,7 @@ import { IdCardPreviewGrid } from '../../components/outpass/IdCardPreviewGrid';
 import { Alert, Badge, Spinner } from '../../components/ui/Primitives';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { api, extractApiError } from '../../lib/api';
-import { formatCategoryLabel, formatDateIST, formatDateTimeIST, getStatusMeta } from '../../lib/format';
+import { formatCategoryLabel, formatDateTimeIST, getStatusMeta } from '../../lib/format';
 import { combineLocalDateTimeToISO, extensionSchema } from '../../lib/outpassSchemas';
 
 export function OutpassDetailPage() {
@@ -169,16 +169,10 @@ export function OutpassDetailPage() {
                   <dt className="text-xs text-surface-muted">Emergency Contact</dt>
                   <dd className="font-medium text-slate-900 mt-0.5">{data.emergencyContact}</dd>
                 </div>
-                <div>
+                <div className="sm:col-span-2">
                   <dt className="text-xs text-surface-muted">Departure (IST)</dt>
                   <dd className="font-medium text-slate-900 mt-0.5">
                     {formatDateTimeIST(data.departureAt)}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-surface-muted">Expected Return Date</dt>
-                  <dd className="font-medium text-slate-900 mt-0.5">
-                    {formatDateIST(data.expectedReturnAt)}
                   </dd>
                 </div>
                 <div className="sm:col-span-2">

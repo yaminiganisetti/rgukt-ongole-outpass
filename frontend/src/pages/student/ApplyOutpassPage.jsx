@@ -42,7 +42,6 @@ export function ApplyOutpassPage() {
       destination: '',
       departureDate: today,
       departureTime: '09:00',
-      returnDate: today,
       emergencyContact: '',
       remarks: '',
     },
@@ -81,9 +80,21 @@ export function ApplyOutpassPage() {
   async function onSubmit(values) {
     setServerError('');
     const departureAt = combineLocalDateTimeToISO(values.departureDate, values.departureTime);
-    // Expected return time is derived automatically from hostel curfew (no manual return time required)
-    const defaultReturnTime = student?.hostelBlock?.curfewTime || '21:00';
-    const expectedReturnAt = combineLocalDateTimeToISO(values.returnDate, defaultReturnTime);
+    const depDate = new Date(departureAt);
+    let expectedReturnAt;
+    if (values.category === 'DAY_PASS') {
+      // Same-day outing: clamp to the earlier of hostel curfew (IST) or departure + 10 hours
+      const curfewIso = combineLocalDateTimeToISO(
+        values.departureDate,
+        student?.hostelBlock?.curfewTime || '21:00'
+      );
+      const maxTenHours = new Date(depDate.getTime() + 10 * 60 * 60 * 1000);
+      const curfewDate = new Date(curfewIso);
+      expectedReturnAt = (curfewDate < maxTenHours ? curfewDate : maxTenHours).toISOString();
+    } else {
+      // Home / Emergency: default 7-day validity window without asking student for a return date
+      expectedReturnAt = new Date(depDate.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    }
 
     try {
       const res = await api.post('/outpasses', {
@@ -259,11 +270,11 @@ export function ApplyOutpassPage() {
                 </div>
               </div>
 
-              {/* Departure & Expected Return */}
+              {/* Departure Schedule */}
               <div className="rounded-lg border border-surface-border bg-slate-50/60 p-4 space-y-4">
                 <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-surface-muted">
                   <CalendarClock className="h-4 w-4 text-brand-700" />
-                  <span>Schedule (Asia/Kolkata IST)</span>
+                  <span>Departure Schedule (Asia/Kolkata IST)</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -283,16 +294,6 @@ export function ApplyOutpassPage() {
                     <input id="departureTime" type="time" className="input-field" {...register('departureTime')} />
                     {errors.departureTime && (
                       <p className="mt-1 text-xs text-red-700">{errors.departureTime.message}</p>
-                    )}
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label htmlFor="returnDate" className="block text-xs font-medium text-slate-700 mb-1">
-                      Expected return date
-                    </label>
-                    <input id="returnDate" type="date" className="input-field" {...register('returnDate')} />
-                    {errors.returnDate && (
-                      <p className="mt-1 text-xs text-red-700">{errors.returnDate.message}</p>
                     )}
                   </div>
                 </div>

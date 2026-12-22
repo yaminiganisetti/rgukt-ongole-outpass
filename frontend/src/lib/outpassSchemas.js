@@ -40,7 +40,6 @@ export const applyOutpassSchema = z
       .refine((v) => /[A-Za-z]/.test(v), 'Enter a valid destination name'),
     departureDate: z.string().min(1, 'Departure date is required'),
     departureTime: z.string().min(1, 'Departure time is required'),
-    returnDate: z.string().min(1, 'Expected return date is required'),
     emergencyContact: z
       .string()
       .trim()
@@ -54,26 +53,12 @@ export const applyOutpassSchema = z
       return;
     }
     const dep = new Date(depIso);
-    if (data.returnDate < data.departureDate) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['returnDate'],
-        message: 'Expected return date must be on or after departure date',
-      });
-    }
     const isEmergency = data.category === 'EMERGENCY_PASS' || data.category === 'MEDICAL_PASS';
     if (!isEmergency && dep < new Date(Date.now() - 15 * 60 * 1000)) {
       ctx.addIssue({
         code: 'custom',
         path: ['departureDate'],
         message: 'Departure cannot be in the past',
-      });
-    }
-    if (data.category === 'DAY_PASS' && data.departureDate !== data.returnDate) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['returnDate'],
-        message: 'General Outing must start and return on the same day',
       });
     }
   });
