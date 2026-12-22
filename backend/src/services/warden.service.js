@@ -60,13 +60,23 @@ function createWardenService(prisma, auditService, notificationService) {
   }
 
   function assertHostelAccess(assignedBlockIds, targetBlockId) {
-    if (assignedBlockIds.length > 0 && (!targetBlockId || !assignedBlockIds.includes(targetBlockId))) {
+    if (assignedBlockIds.length > 0 && targetBlockId && !assignedBlockIds.includes(targetBlockId)) {
       throw new AppError(
         403,
         'HOSTEL_SCOPE_FORBIDDEN',
         'You are not assigned to manage outpasses for this hostel block'
       );
     }
+  }
+
+  function buildBlockFilter(assignedBlockIds, hostelBlockId = null) {
+    if (hostelBlockId) return { hostelBlockId };
+    if (assignedBlockIds.length > 0) {
+      return {
+        OR: [{ hostelBlockId: { in: assignedBlockIds } }, { hostelBlockId: null }],
+      };
+    }
+    return {};
   }
 
   async function loadEmergencyPolicy() {
@@ -140,28 +150,26 @@ function createWardenService(prisma, auditService, notificationService) {
       assertHostelAccess(assignedBlockIds, hostelBlockId);
     }
 
-    const blockFilter = hostelBlockId
-      ? { hostelBlockId }
-      : assignedBlockIds.length > 0
-      ? { hostelBlockId: { in: assignedBlockIds } }
-      : {};
+    const blockFilter = buildBlockFilter(assignedBlockIds, hostelBlockId);
+    const andFilters = [];
+    if (Object.keys(blockFilter).length) andFilters.push(blockFilter);
+    if (search) {
+      andFilters.push({
+        OR: [
+          { requestCode: { contains: search, mode: 'insensitive' } },
+          { destination: { contains: search, mode: 'insensitive' } },
+          { reason: { contains: search, mode: 'insensitive' } },
+          { student: { rollNumber: { contains: search, mode: 'insensitive' } } },
+          { student: { user: { fullName: { contains: search, mode: 'insensitive' } } } },
+        ],
+      });
+    }
 
     const where = {
       deletedAt: null,
-      ...blockFilter,
       ...buildScopeWhere(scope, status),
       ...(category ? { category } : {}),
-      ...(search
-        ? {
-            OR: [
-              { requestCode: { contains: search, mode: 'insensitive' } },
-              { destination: { contains: search, mode: 'insensitive' } },
-              { reason: { contains: search, mode: 'insensitive' } },
-              { student: { rollNumber: { contains: search, mode: 'insensitive' } } },
-              { student: { user: { fullName: { contains: search, mode: 'insensitive' } } } },
-            ],
-          }
-        : {}),
+      ...(andFilters.length ? { AND: andFilters } : {}),
     };
 
     const [total, items] = await Promise.all([
@@ -652,11 +660,7 @@ function createWardenService(prisma, auditService, notificationService) {
     const { scope = 'all', category, hostelBlockId, from, to } = query;
 
     if (hostelBlockId) assertHostelAccess(assignedBlockIds, hostelBlockId);
-    const blockFilter = hostelBlockId
-      ? { hostelBlockId }
-      : assignedBlockIds.length > 0
-      ? { hostelBlockId: { in: assignedBlockIds } }
-      : {};
+    const blockFilter = buildBlockFilter(assignedBlockIds, hostelBlockId);
 
     const dateFilter = {};
     if (from) dateFilter.gte = new Date(from);
@@ -755,7 +759,7 @@ function createWardenService(prisma, auditService, notificationService) {
               deletedAt: null,
               status: 'WARDEN_PENDING',
               isUnassigned: true,
-              ...(assignedBlockIds.length ? { hostelBlockId: { in: assignedBlockIds } } : {}),
+              ...buildBlockFilter(assignedBlockIds),
             },
           })
         : Promise.resolve(0),
@@ -808,7 +812,7 @@ function createWardenService(prisma, auditService, notificationService) {
           deletedAt: null,
           status: 'WARDEN_PENDING',
           isUnassigned: true,
-          ...(assignedBlockIds.length ? { hostelBlockId: { in: assignedBlockIds } } : {}),
+          ...buildBlockFilter(assignedBlockIds),
         },
         select: { id: true, requestCode: true },
         take: 25,

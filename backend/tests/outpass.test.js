@@ -85,11 +85,16 @@ function createMockPrisma() {
       if (where.status.in && !where.status.in.includes(o.status)) return false;
     }
     if (where.category && o.category !== where.category) return false;
+    if (where.isUnassigned !== undefined && o.isUnassigned !== where.isUnassigned) return false;
     if (where.OR) {
       const ok = where.OR.some((c) => {
         if (c.requestCode?.contains) return o.requestCode.toLowerCase().includes(c.requestCode.contains.toLowerCase());
         if (c.destination?.contains) return o.destination.toLowerCase().includes(c.destination.contains.toLowerCase());
         if (c.reason?.contains) return o.reason.toLowerCase().includes(c.reason.contains.toLowerCase());
+        if (c.hostelBlockId?.in) return c.hostelBlockId.in.includes(o.hostelBlockId);
+        if (Object.prototype.hasOwnProperty.call(c, 'hostelBlockId') && c.hostelBlockId === null) {
+          return o.hostelBlockId == null;
+        }
         return false;
       });
       if (!ok) return false;

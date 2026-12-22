@@ -170,7 +170,9 @@ function createDashboardService(prisma) {
     }
 
     const assignedBlockIds = staff.assignments.map((a) => a.hostelBlockId).filter(Boolean);
-    const blockFilter = assignedBlockIds.length ? { hostelBlockId: { in: assignedBlockIds } } : {};
+    const blockFilter = assignedBlockIds.length
+      ? { OR: [{ hostelBlockId: { in: assignedBlockIds } }, { hostelBlockId: null }] }
+      : {};
 
     const [
       totalStudents,

@@ -82,6 +82,17 @@ function createMockPrisma() {
     }
     if (where.isEmergency !== undefined && o.isEmergency !== where.isEmergency) return false;
     if (where.category && o.category !== where.category) return false;
+    if (where.OR) {
+      const ok = where.OR.some((c) => matchOutpass(o, c));
+      if (!ok) return false;
+    }
+    if (where.AND) {
+      const ok = where.AND.every((c) => matchOutpass(o, c));
+      if (!ok) return false;
+    }
+    if (Object.prototype.hasOwnProperty.call(where, 'hostelBlockId') && where.hostelBlockId === null) {
+      if (o.hostelBlockId != null) return false;
+    }
     return true;
   }
 

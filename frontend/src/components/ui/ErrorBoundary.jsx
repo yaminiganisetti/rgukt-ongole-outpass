@@ -21,7 +21,7 @@ export class ErrorBoundary extends Component {
 
   handleReload = () => {
     this.setState({ hasError: false, message: '' });
-    window.location.href = '/login';
+    window.location.reload();
   };
 
   render() {

@@ -20,7 +20,10 @@ const SCANNER_REGION_ID = 'campuspass-qr-reader';
 
 export function SecurityScannerPage() {
   const scannerRef = useRef(null);
+  const isMountedRef = useRef(true);
+  const startingRef = useRef(false);
   const [cameraActive, setCameraActive] = useState(false);
+  const [cameraStarting, setCameraStarting] = useState(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [manualToken, setManualToken] = useState('');
   const [activeToken, setActiveToken] = useState('');
@@ -32,11 +35,13 @@ export function SecurityScannerPage() {
   const [offlineError, setOfflineError] = useState(false);
 
   useEffect(() => {
+    isMountedRef.current = true;
     const onOnline = () => setIsOnline(true);
     const onOffline = () => setIsOnline(false);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     return () => {
+      isMountedRef.current = false;
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       stopCamera();
@@ -45,43 +50,121 @@ export function SecurityScannerPage() {
 
   async function stopCamera() {
     const instance = scannerRef.current;
+    scannerRef.current = null;
     if (instance) {
       try {
         if (instance.isScanning) {
           await instance.stop();
         }
-        await instance.clear();
       } catch {
-        // Ignore teardown errors
+        // Ignore stop errors if stream already ended
       }
-      scannerRef.current = null;
+      try {
+        instance.clear();
+      } catch {
+        // Ignore clear errors if DOM already unmounted
+      }
     }
-    setCameraActive(false);
+    if (isMountedRef.current) {
+      setCameraActive(false);
+      setCameraStarting(false);
+    }
+  }
+
+  function getScanConfig() {
+    return {
+      fps: 10,
+      qrbox: (viewfinderWidth, viewfinderHeight) => {
+        const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
+        const size = Math.max(140, Math.min(240, Math.floor(minEdge * 0.72)));
+        return { width: size, height: size };
+      },
+    };
   }
 
   async function startCamera() {
+    if (startingRef.current || cameraActive) return;
+    startingRef.current = true;
     setErrorMsg('');
     setOfflineError(false);
+    setCameraStarting(true);
+
     try {
       await stopCamera();
-      const instance = new Html5Qrcode(SCANNER_REGION_ID);
+      const regionEl = document.getElementById(SCANNER_REGION_ID);
+      if (!regionEl) {
+        throw new Error('Scanner container is not ready.');
+      }
+
+      const instance = new Html5Qrcode(SCANNER_REGION_ID, { verbose: false });
       scannerRef.current = instance;
-      await instance.start(
-        { facingMode: 'environment' },
-        { fps: 10, qrbox: { width: 240, height: 240 } },
-        async (decodedText) => {
-          await stopCamera();
-          setManualToken(decodedText);
-          verifyToken(decodedText);
-        },
-        () => {
-          // Ignore per-frame decode misses
+
+      const onDecoded = async (decodedText) => {
+        await stopCamera();
+        if (!isMountedRef.current) return;
+        setManualToken(decodedText);
+        verifyToken(decodedText);
+      };
+      const onIgnored = () => {};
+      const config = getScanConfig();
+
+      // Try rear camera first, then front camera, then first available device
+      let started = false;
+      let lastErr = null;
+      const attempts = [{ facingMode: 'environment' }, { facingMode: 'user' }];
+
+      for (const constraints of attempts) {
+        try {
+          await instance.start(constraints, config, onDecoded, onIgnored);
+          started = true;
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+            break;
+          }
         }
-      );
+      }
+
+      if (!started && lastErr?.name !== 'NotAllowedError' && lastErr?.name !== 'PermissionDeniedError') {
+        try {
+          const devices = await Html5Qrcode.getCameras();
+          if (devices && devices.length > 0) {
+            await instance.start(devices[0].id, config, onDecoded, onIgnored);
+            started = true;
+          }
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+
+      if (!started) {
+        throw lastErr || new Error('Camera unavailable');
+      }
+
+      if (!isMountedRef.current) {
+        await stopCamera();
+        return;
+      }
       setCameraActive(true);
-    } catch {
-      setErrorMsg('Unable to start camera scanner. Allow camera permission or paste the gate token manually.');
+    } catch (err) {
+      await stopCamera();
+      if (!isMountedRef.current) return;
+      const name = err?.name || '';
+      const msg = String(err?.message || err || '');
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || /permission/i.test(msg)) {
+        setErrorMsg('Camera permission denied. Allow camera access in your browser settings and try again.');
+      } else if (name === 'NotFoundError' || /no camera|not found/i.test(msg)) {
+        setErrorMsg('No camera found on this device. Paste the gate token manually below.');
+      } else if (name === 'NotReadableError' || /in use/i.test(msg)) {
+        setErrorMsg('Camera is already in use by another app or tab.');
+      } else {
+        setErrorMsg('Unable to start camera scanner. Allow camera permission or paste the gate token manually.');
+      }
       setCameraActive(false);
+    } finally {
+      startingRef.current = false;
+      if (isMountedRef.current) setCameraStarting(false);
     }
   }
 
@@ -195,22 +278,36 @@ export function SecurityScannerPage() {
                 <span>Stop camera</span>
               </button>
             ) : (
-              <button type="button" onClick={startCamera} className="btn-primary py-1.5 px-3 text-xs">
-                <Camera className="h-4 w-4" />
-                <span>Start camera</span>
+              <button
+                type="button"
+                onClick={startCamera}
+                disabled={cameraStarting}
+                className="btn-primary py-1.5 px-3 text-xs"
+              >
+                {cameraStarting ? (
+                  <Spinner size="sm" className="border-white border-r-transparent" />
+                ) : (
+                  <Camera className="h-4 w-4" />
+                )}
+                <span>{cameraStarting ? 'Starting...' : 'Start camera'}</span>
               </button>
             )}
           </div>
 
-          <div
-            id={SCANNER_REGION_ID}
-            className="w-full min-h-[240px] rounded-xl border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center overflow-hidden"
-          >
-            {!cameraActive && (
-              <div className="text-center p-6 text-surface-muted">
-                <Camera className="h-8 w-8 mx-auto mb-2 text-slate-400" />
+          <div className="relative w-full min-h-[260px] rounded-xl border border-dashed border-slate-300 bg-slate-50 overflow-hidden flex items-center justify-center">
+            {/* Keep this mount point completely empty so React never collides with html5-qrcode DOM mutations */}
+            <div id={SCANNER_REGION_ID} className="w-full" />
+            {!cameraActive && !cameraStarting && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 text-surface-muted bg-slate-50 pointer-events-none">
+                <Camera className="h-8 w-8 mb-2 text-slate-400" />
                 <p className="text-sm font-medium text-slate-700">Camera inactive</p>
                 <p className="text-xs mt-1">Tap “Start camera” to scan a student QR pass.</p>
+              </div>
+            )}
+            {cameraStarting && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-50/90 text-surface-muted pointer-events-none">
+                <Spinner />
+                <p className="text-xs font-medium text-slate-700">Opening camera...</p>
               </div>
             )}
           </div>
