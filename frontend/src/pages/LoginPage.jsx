@@ -32,7 +32,7 @@ const PRIMARY_ROLE_TABS = [
     label: 'Student',
     icon: GraduationCap,
     title: 'Student Portal',
-    subtitle: 'O22, S22, R22, or N22 College ID',
+    subtitle: 'All batches · studentid@rguktong.ac.in',
     placeholder: 'O220001 or o220001@rguktong.ac.in',
   },
   {
@@ -40,16 +40,16 @@ const PRIMARY_ROLE_TABS = [
     label: 'Warden',
     icon: ShieldCheck,
     title: 'Warden Portal',
-    subtitle: 'Review requests and generate OUT & IN QR codes',
-    placeholder: 'warden@college.edu',
+    subtitle: 'Sign in with email or phone number',
+    placeholder: 'warden@college.edu or 10-digit phone',
   },
   {
     key: 'SECURITY',
     label: 'Security',
     icon: ScanLine,
     title: 'Security Gate',
-    subtitle: 'Verify OUT & IN QR passes at campus gates',
-    placeholder: 'security@college.edu',
+    subtitle: 'Sign in with email or phone number',
+    placeholder: 'security@college.edu or 10-digit phone',
   },
 ];
 
@@ -58,8 +58,8 @@ const ADMIN_ROLE_TAB = {
   label: 'Admin',
   icon: Settings,
   title: 'Admin Portal',
-  subtitle: 'Manage hostels, staff, and institutional rules',
-  placeholder: 'admin@college.edu',
+  subtitle: 'Sign in with email or phone number',
+  placeholder: 'admin@college.edu or 10-digit phone',
 };
 
 const ALL_ROLE_TABS = [...PRIMARY_ROLE_TABS, ADMIN_ROLE_TAB];
@@ -169,8 +169,12 @@ export function LoginPage() {
       <div className="hidden lg:flex lg:w-[44%] bg-gradient-to-b from-brand-800 via-brand-700 to-brand-900 text-white px-12 py-11 flex-col justify-between">
         <div>
           <div className="flex items-center gap-3.5">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white text-brand-800 shadow-sm">
-              <ShieldCheck className="h-7 w-7" strokeWidth={2.2} />
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-white p-1 shadow-sm overflow-hidden">
+              <img
+                src="/rgukt-logo.jpg"
+                alt="RGUKT Ongole Logo"
+                className="h-full w-full object-contain rounded-lg"
+              />
             </div>
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-100 leading-tight">
@@ -217,8 +221,12 @@ export function LoginPage() {
       <div className="flex-1 flex flex-col justify-center items-center px-5 py-8 sm:p-10 bg-white">
         <div className="w-full max-w-[440px]">
           <div className="lg:hidden mb-6 flex items-center justify-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-700 text-white">
-              <ShieldCheck className="h-6 w-6" />
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200 overflow-hidden">
+              <img
+                src="/rgukt-logo.jpg"
+                alt="RGUKT Ongole Logo"
+                className="h-full w-full object-contain rounded-lg"
+              />
             </div>
             <div>
               <p className="text-[10px] font-bold uppercase tracking-wider text-brand-700 leading-tight">
@@ -235,7 +243,7 @@ export function LoginPage() {
               </h2>
               <p className="mt-0.5 text-xs text-surface-muted">
                 {isRegisterMode
-                  ? 'Register with your O22, S22, R22, or N22 College ID'
+                  ? 'Register with your RGUKT Student ID (all batches)'
                   : activeTab.subtitle}
               </p>
             </div>
@@ -450,18 +458,18 @@ export function LoginPage() {
               <form onSubmit={loginForm.handleSubmit(onLoginSubmit)} className="space-y-4" noValidate>
                 <div>
                   <label htmlFor="identifier" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    {isStudentTab ? 'College ID or Email' : 'Email address'}
+                    {isStudentTab ? 'Student ID or RGUKT Email' : 'Email or Phone number'}
                   </label>
                   <div className="relative">
                     {isStudentTab ? (
                       <GraduationCap className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     ) : (
-                      <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Phone className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     )}
                     <input
                       id="identifier"
-                      type={isStudentTab ? 'text' : 'email'}
-                      autoComplete={isStudentTab ? 'username' : 'email'}
+                      type="text"
+                      autoComplete="username"
                       autoCapitalize="none"
                       placeholder={activeTab.placeholder}
                       className="input-field pl-10"

@@ -459,7 +459,7 @@ describe('CampusPass Phases 6-8 - Complete End-to-End Lifecycle', () => {
 
     // CSV bulk student import (1 valid, 1 duplicate skipped, 1 invalid skipped)
     const csvRes = await request(app).post('/api/admin/students/import').set(auth).send({
-      csv: 'fullName,email,rollNumber,department,academicYear,hostelCode\nMeera Nair,meera@e2e.edu,S220002,ECE,E2,BH-1\nDup Aarav,aarav@e2e.edu,O220001,CSE,E3,BH-1\nBad Prefix,bad@e2e.edu,O210999,CSE,E1,BH-1\nBad Row,,,CSE,E1,BH-1',
+      csv: 'fullName,email,rollNumber,department,academicYear,hostelCode\nMeera Nair,meera@e2e.edu,S220002,ECE,E2,BH-1\nDup Aarav,aarav@e2e.edu,O220001,CSE,E3,BH-1\nBad Prefix,bad@e2e.edu,INVALID99,CSE,E1,BH-1\nBad Row,,,CSE,E1,BH-1',
     });
     assert.equal(csvRes.status, 200);
     assert.equal(csvRes.body.data.created, 1);

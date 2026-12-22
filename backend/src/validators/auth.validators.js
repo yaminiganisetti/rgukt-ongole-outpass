@@ -9,12 +9,15 @@ const passwordPolicy = z
   .regex(/[0-9]/, 'Password must contain at least one number')
   .regex(/[^A-Za-z0-9]/, 'Password must contain at least one special character');
 
-const STUDENT_ID_PREFIX_REGEX = /^(o22|s22|r22|n22)/i;
-const STUDENT_ID_FULL_REGEX = /^(o22|s22|r22|n22)[a-z0-9]+$/i;
+// Accepts all RGUKT batches across O/S/R/N campuses (e.g. O200001, O210486, O220486, O230123, S240010)
+const STUDENT_ID_PREFIX_REGEX = /^[osrn]\d{2}/i;
+const STUDENT_ID_FULL_REGEX = /^[osrn]\d{2}[a-z0-9]+$/i;
+const STUDENT_EMAIL_REGEX = /^[osrn]\d{2}[a-z0-9]+@rguktong\.ac\.in$/i;
+const PHONE_REGEX = /^\+?[0-9]{10,15}$/;
 
 const emailSchema = z.string().trim().toLowerCase().email('Enter a valid email address').max(255);
 
-const loginIdentifierSchema = z.string().trim().min(3, 'Enter your College ID or email address').max(255);
+const loginIdentifierSchema = z.string().trim().min(3, 'Enter your College ID, email, or phone number').max(255);
 
 const loginSchema = z
   .object({
@@ -35,17 +38,24 @@ const registerStudentSchema = z.object({
   rollNumber: z
     .string()
     .trim()
-    .min(4, 'College ID is required')
+    .min(4, 'Student ID is required')
     .max(40)
-    .regex(STUDENT_ID_FULL_REGEX, 'College ID must start with O22, S22, R22, or N22'),
-  email: emailSchema.optional().or(z.literal('')),
+    .regex(STUDENT_ID_FULL_REGEX, 'Enter a valid RGUKT Student ID (e.g. O220001, O230001, S210001)'),
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(STUDENT_EMAIL_REGEX, 'Use your official email format: studentid@rguktong.ac.in')
+    .max(255)
+    .optional()
+    .or(z.literal('')),
   password: passwordPolicy,
   academicYear: z.enum(ACADEMIC_YEARS).optional().default('E1'),
   hostelBlockId: z.string().uuid('Select a valid hostel block').optional().or(z.literal('')),
   emergencyContact: z
     .string()
     .trim()
-    .regex(/^\+?[0-9]{10,15}$/, 'Enter a valid 10-digit phone number')
+    .regex(PHONE_REGEX, 'Enter a valid 10-digit phone number')
     .optional()
     .or(z.literal('')),
 });
@@ -80,6 +90,8 @@ const adminUsersQuerySchema = z.object({
 module.exports = {
   STUDENT_ID_PREFIX_REGEX,
   STUDENT_ID_FULL_REGEX,
+  STUDENT_EMAIL_REGEX,
+  PHONE_REGEX,
   passwordPolicy,
   loginSchema,
   registerStudentSchema,

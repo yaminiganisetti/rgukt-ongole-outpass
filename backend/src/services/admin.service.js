@@ -63,7 +63,7 @@ function createAdminService(prisma, auditService) {
       throw new AppError(
         400,
         'INVALID_COLLEGE_ID',
-        'Student College ID must start with O22, S22, R22, or N22.'
+        'Enter a valid RGUKT Student ID (e.g. O220001, O230001, S210001).'
       );
     }
     if (['WARDEN', 'SECURITY', 'ADMIN'].includes(payload.role) && !payload.employeeCode) {
@@ -263,7 +263,7 @@ function createAdminService(prisma, auditService) {
 
       if (!STUDENT_ID_FULL_REGEX.test(rollNumber)) {
         skipped += 1;
-        errors.push({ row: row._rowNumber, email, error: 'College ID must start with O22, S22, R22, or N22' });
+        errors.push({ row: row._rowNumber, email, error: 'Invalid RGUKT Student ID format' });
         continue;
       }
 

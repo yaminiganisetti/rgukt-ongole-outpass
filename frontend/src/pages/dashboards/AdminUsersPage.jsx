@@ -142,7 +142,7 @@ export function AdminUsersPage() {
             </select>
             {createForm.role === 'STUDENT' && (
               <>
-                <input required className="input-field" placeholder="College ID (O22/S22/R22/N22, e.g. O220001)" value={createForm.rollNumber} onChange={(e) => setCreateForm({ ...createForm, rollNumber: e.target.value })} />
+                <input required className="input-field" placeholder="Student ID (e.g. O220001, O230001)" value={createForm.rollNumber} onChange={(e) => setCreateForm({ ...createForm, rollNumber: e.target.value })} />
                 <select className="input-field" value={createForm.academicYear} onChange={(e) => setCreateForm({ ...createForm, academicYear: e.target.value })}>
                   <option value="PUC-1">PUC-1</option>
                   <option value="PUC-2">PUC-2</option>

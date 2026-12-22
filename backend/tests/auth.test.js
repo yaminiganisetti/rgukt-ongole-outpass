@@ -127,6 +127,9 @@ function createMockPrisma() {
         if (!found && where.email) {
           found = [...state.users.values()].find((u) => u.email === where.email) || null;
         }
+        if (!found && where.phone) {
+          found = [...state.users.values()].find((u) => u.phone === where.phone) || null;
+        }
         return found ? pickUser(found, select) : null;
       },
       update: async ({ where, data, select }) => {
@@ -317,11 +320,11 @@ describe('CampusPass Phase 1 - Authentication & RBAC API', () => {
   beforeEach(() => {
     prisma = createMockPrisma();
     const roles = [
-      { key: 'student', role: 'STUDENT', email: 'o220001@rguktong.ac.in', name: 'Test Student' },
-      { key: 'parent', role: 'PARENT', email: 'parent@example.edu', name: 'Test Parent' },
-      { key: 'warden', role: 'WARDEN', email: 'warden@example.edu', name: 'Test Warden' },
-      { key: 'security', role: 'SECURITY', email: 'security@example.edu', name: 'Test Security' },
-      { key: 'admin', role: 'ADMIN', email: 'admin@example.edu', name: 'Test Admin' },
+      { key: 'student', role: 'STUDENT', email: 'o220001@rguktong.ac.in', phone: null, name: 'Test Student' },
+      { key: 'parent', role: 'PARENT', email: 'parent@example.edu', phone: null, name: 'Test Parent' },
+      { key: 'warden', role: 'WARDEN', email: 'warden@example.edu', phone: '9000000002', name: 'Test Warden' },
+      { key: 'security', role: 'SECURITY', email: 'security@example.edu', phone: '9000000003', name: 'Test Security' },
+      { key: 'admin', role: 'ADMIN', email: 'admin@example.edu', phone: '9000000001', name: 'Test Admin' },
     ];
 
     for (const r of roles) {
@@ -329,7 +332,7 @@ describe('CampusPass Phase 1 - Authentication & RBAC API', () => {
       prisma._state.users.set(id, {
         id,
         email: r.email,
-        phone: null,
+        phone: r.phone,
         passwordHash: passwordHashes[r.key],
         fullName: r.name,
         role: r.role,
@@ -403,20 +406,20 @@ describe('CampusPass Phase 1 - Authentication & RBAC API', () => {
     assert.equal(res.body.error.code, 'VALIDATION_ERROR');
   });
 
-  it('authenticates student via O22/S22/R22/N22 College ID or email and rejects invalid prefixes', async () => {
-    // Bare College ID (lowercase) succeeds
+  it('authenticates students across all RGUKT batches with studentid@rguktong.ac.in and staff with phone or email', async () => {
+    // Bare Student ID (lowercase) succeeds
     const byId = await request(app)
       .post('/api/auth/login')
       .send({ identifier: 'o220001', password: 'Student@2026!', portalRole: 'STUDENT' });
     assert.equal(byId.status, 200);
     assert.equal(byId.body.data.user.role, 'STUDENT');
 
-    // Invalid prefix rejected
-    const badPrefix = await request(app)
+    // Non-RGUKT student email rejected
+    const badDomain = await request(app)
       .post('/api/auth/login')
-      .send({ identifier: 'O210001', password: 'Student@2026!', portalRole: 'STUDENT' });
-    assert.equal(badPrefix.status, 400);
-    assert.equal(badPrefix.body.error.code, 'INVALID_COLLEGE_ID');
+      .send({ identifier: 'o220001@gmail.com', password: 'Student@2026!', portalRole: 'STUDENT' });
+    assert.equal(badDomain.status, 403);
+    assert.equal(badDomain.body.error.code, 'INVALID_COLLEGE_ID');
 
     const badEmailPrefix = await request(app)
       .post('/api/auth/login')
@@ -424,15 +427,22 @@ describe('CampusPass Phase 1 - Authentication & RBAC API', () => {
     assert.equal(badEmailPrefix.status, 403);
     assert.equal(badEmailPrefix.body.error.code, 'INVALID_COLLEGE_ID');
 
-    // S22, R22, N22 prefixes allowed
-    for (const prefix of ['S220101', 'R220102', 'N220103']) {
+    // Student phone login rejected
+    const studentPhone = await request(app)
+      .post('/api/auth/login')
+      .send({ identifier: '9000000002', password: 'Warden@2026!', portalRole: 'STUDENT' });
+    assert.equal(studentPhone.status, 400);
+    assert.equal(studentPhone.body.error.code, 'INVALID_COLLEGE_ID');
+
+    // All batches across O/S/R/N work via ID or studentid@rguktong.ac.in
+    for (const studentId of ['O210100', 'S230101', 'R240102', 'N200103']) {
       const uid = crypto.randomUUID();
       prisma._state.users.set(uid, {
         id: uid,
-        email: `${prefix.toLowerCase()}@rguktong.ac.in`,
+        email: `${studentId.toLowerCase()}@rguktong.ac.in`,
         phone: null,
         passwordHash: passwordHashes.student,
-        fullName: `Student ${prefix}`,
+        fullName: `Student ${studentId}`,
         role: 'STUDENT',
         isActive: true,
         failedLoginAttempts: 0,
@@ -442,17 +452,35 @@ describe('CampusPass Phase 1 - Authentication & RBAC API', () => {
       prisma._state.students.set(uid, {
         id: crypto.randomUUID(),
         userId: uid,
-        rollNumber: prefix,
+        rollNumber: studentId,
         departmentName: 'CSE',
         academicYear: 'E2',
         isOutsideCampus: false,
         deletedAt: null,
       });
-      const ok = await request(app)
+      const okById = await request(app)
         .post('/api/auth/login')
-        .send({ identifier: prefix.toLowerCase(), password: 'Student@2026!', portalRole: 'STUDENT' });
-      assert.equal(ok.status, 200, `${prefix} should be allowed`);
+        .send({ identifier: studentId.toLowerCase(), password: 'Student@2026!', portalRole: 'STUDENT' });
+      assert.equal(okById.status, 200, `${studentId} should be allowed by ID`);
+
+      const okByEmail = await request(app)
+        .post('/api/auth/login')
+        .send({ identifier: `${studentId.toLowerCase()}@rguktong.ac.in`, password: 'Student@2026!', portalRole: 'STUDENT' });
+      assert.equal(okByEmail.status, 200, `${studentId} should be allowed by email`);
     }
+
+    // Warden & Security login with phone number (plain & +91)
+    const wardenByPhone = await request(app)
+      .post('/api/auth/login')
+      .send({ identifier: '9000000002', password: 'Warden@2026!', portalRole: 'WARDEN' });
+    assert.equal(wardenByPhone.status, 200);
+    assert.equal(wardenByPhone.body.data.user.role, 'WARDEN');
+
+    const securityByPhone = await request(app)
+      .post('/api/auth/login')
+      .send({ identifier: '+91 9000000003', password: 'Security@2026!', portalRole: 'SECURITY' });
+    assert.equal(securityByPhone.status, 200);
+    assert.equal(securityByPhone.body.data.user.role, 'SECURITY');
 
     // Role mismatch on Student tab rejected
     const wrongTab = await request(app)
@@ -619,19 +647,28 @@ describe('CampusPass Phase 1 - Authentication & RBAC API', () => {
     assert.equal(relogin.body.error.code, 'ACCOUNT_INACTIVE');
   });
 
-  it('allows students to create accounts with O22/S22/R22/N22 IDs only and forces STUDENT role', async () => {
+  it('allows students across all RGUKT batches to create accounts and forces STUDENT role', async () => {
     const hostelsRes = await request(app).get('/api/auth/hostels');
     assert.equal(hostelsRes.status, 200);
     assert.equal(hostelsRes.body.data.hostels.length, 1);
     const hostelId = hostelsRes.body.data.hostels[0].id;
 
-    // Invalid prefix rejected
+    // Invalid campus prefix rejected
     const bad = await request(app).post('/api/auth/register').send({
       fullName: 'Bad Prefix Student',
-      rollNumber: 'O210099',
+      rollNumber: 'X210099',
       password: 'NewStudent@2026!',
     });
     assert.equal(bad.status, 400);
+
+    // Non-rguktong email rejected
+    const badEmail = await request(app).post('/api/auth/register').send({
+      fullName: 'Bad Email Student',
+      rollNumber: 'O230099',
+      email: 'o230099@gmail.com',
+      password: 'NewStudent@2026!',
+    });
+    assert.equal(badEmail.status, 400);
 
     // Valid registration succeeds, auto-derives email, ignores attempted role escalation
     const ok = await request(app).post('/api/auth/register').send({

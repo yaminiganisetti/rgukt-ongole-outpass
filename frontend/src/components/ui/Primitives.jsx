@@ -4,11 +4,15 @@ export function BrandLogo({ inverted = false, compact = false }) {
   return (
     <div className="flex items-center gap-2.5 select-none">
       <div
-        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg shadow-sm ${
-          inverted ? 'bg-white text-brand-800' : 'bg-brand-700 text-white'
+        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg overflow-hidden p-0.5 shadow-sm ${
+          inverted ? 'bg-white' : 'bg-white ring-1 ring-slate-200'
         }`}
       >
-        <ShieldCheck className="h-5 w-5" strokeWidth={2.2} />
+        <img
+          src="/rgukt-logo.jpg"
+          alt="RGUKT Ongole Logo"
+          className="h-full w-full object-contain rounded-md"
+        />
       </div>
       {!compact && (
         <div className="leading-tight min-w-0">

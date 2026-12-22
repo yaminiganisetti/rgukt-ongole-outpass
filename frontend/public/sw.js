@@ -1,8 +1,8 @@
 // CampusPass Service Worker — Secure Offline Application Shell Only
 // IMPORTANT: Never caches /api/* responses, auth tokens, or private student records.
 
-const CACHE_NAME = 'campuspass-shell-v1';
-const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg'];
+const CACHE_NAME = 'campuspass-shell-v2';
+const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/rgukt-logo.jpg', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

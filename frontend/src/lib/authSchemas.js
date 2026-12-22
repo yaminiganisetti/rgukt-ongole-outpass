@@ -9,11 +9,25 @@ export const passwordPolicy = z
   .regex(/[0-9]/, 'Include at least one number')
   .regex(/[^A-Za-z0-9]/, 'Include at least one special character');
 
-export const STUDENT_ID_PREFIX_REGEX = /^(o22|s22|r22|n22)/i;
-export const STUDENT_ID_FULL_REGEX = /^(o22|s22|r22|n22)[a-z0-9]+$/i;
+// Accepts all RGUKT batches across O/S/R/N campuses (e.g. O200001, O210486, O220486, O230123)
+export const STUDENT_ID_PREFIX_REGEX = /^[osrn]\d{2}/i;
+export const STUDENT_ID_FULL_REGEX = /^[osrn]\d{2}[a-z0-9]+$/i;
+export const STUDENT_EMAIL_REGEX = /^[osrn]\d{2}[a-z0-9]+@rguktong\.ac\.in$/i;
+export const PHONE_REGEX = /^\+?[0-9]{10,15}$/;
 
 export const loginSchema = z.object({
-  identifier: z.string().trim().email('Enter a valid email address'),
+  identifier: z
+    .string()
+    .trim()
+    .min(1, 'Enter your email or phone number')
+    .refine(
+      (val) => {
+        if (val.includes('@')) return z.string().email().safeParse(val).success;
+        const compact = val.replace(/[\s\-()]/g, '');
+        return PHONE_REGEX.test(compact);
+      },
+      { message: 'Enter a valid email address or 10-digit phone number' }
+    ),
   password: z.string().min(1, 'Password is required'),
 });
 
@@ -21,17 +35,13 @@ export const studentLoginSchema = z.object({
   identifier: z
     .string()
     .trim()
-    .min(4, 'Enter your College ID (e.g. O220001) or RGUKT email')
+    .min(4, 'Enter your Student ID (e.g. O220001) or studentid@rguktong.ac.in')
     .refine(
       (val) => {
-        if (val.includes('@')) {
-          const emailOk = z.string().email().safeParse(val).success;
-          const localPart = val.split('@')[0] || '';
-          return emailOk && STUDENT_ID_PREFIX_REGEX.test(localPart);
-        }
+        if (val.includes('@')) return STUDENT_EMAIL_REGEX.test(val);
         return STUDENT_ID_FULL_REGEX.test(val);
       },
-      { message: 'Student College ID must start with O22, S22, R22, or N22' }
+      { message: 'Use your RGUKT Student ID (any batch) or studentid@rguktong.ac.in email' }
     ),
   password: z.string().min(1, 'Password is required'),
 });
@@ -44,16 +54,21 @@ export const registerStudentSchema = z
     rollNumber: z
       .string()
       .trim()
-      .min(4, 'Enter your College ID (e.g. O220001)')
+      .min(4, 'Enter your Student ID (e.g. O220001)')
       .max(40)
-      .regex(STUDENT_ID_FULL_REGEX, 'College ID must start with O22, S22, R22, or N22'),
-    email: z.string().trim().email('Enter a valid email address').optional().or(z.literal('')),
+      .regex(STUDENT_ID_FULL_REGEX, 'Enter a valid RGUKT Student ID (e.g. O210001, O220001, O230001)'),
+    email: z
+      .string()
+      .trim()
+      .regex(STUDENT_EMAIL_REGEX, 'Email must be studentid@rguktong.ac.in')
+      .optional()
+      .or(z.literal('')),
     academicYear: z.enum(ACADEMIC_YEAR_OPTIONS, { errorMap: () => ({ message: 'Select your year' }) }),
     hostelBlockId: z.string().optional().or(z.literal('')),
     emergencyContact: z
       .string()
       .trim()
-      .regex(/^\+?[0-9]{10,15}$/, 'Enter a valid 10-digit phone number')
+      .regex(PHONE_REGEX, 'Enter a valid 10-digit phone number')
       .optional()
       .or(z.literal('')),
     password: passwordPolicy,

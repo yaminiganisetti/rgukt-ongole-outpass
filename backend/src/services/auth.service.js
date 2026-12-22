@@ -9,7 +9,12 @@ const {
   generateUuid,
 } = require('../utils/crypto');
 const { signAccessToken } = require('../utils/jwt');
-const { STUDENT_ID_PREFIX_REGEX, STUDENT_ID_FULL_REGEX } = require('../validators/auth.validators');
+const {
+  STUDENT_ID_PREFIX_REGEX,
+  STUDENT_ID_FULL_REGEX,
+  STUDENT_EMAIL_REGEX,
+  PHONE_REGEX,
+} = require('../validators/auth.validators');
 
 const DUMMY_PASSWORD_HASH_PROMISE = hashPassword('TimingEqualizer@2026!');
 
@@ -144,32 +149,48 @@ function createAuthService(prisma, auditService) {
   async function login({ email, identifier, password, portalRole, req }) {
     const rawIdentifier = String(identifier || email || '').trim();
     const isEmailInput = rawIdentifier.includes('@');
+    const compactPhone = rawIdentifier.replace(/[\s\-()]/g, '');
+    const isPhoneInput = !isEmailInput && PHONE_REGEX.test(compactPhone);
     let user = null;
     let studentRecord = null;
 
     if (!rawIdentifier) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'College ID or email address is required');
+      throw new AppError(400, 'VALIDATION_ERROR', 'College ID, email, or phone number is required');
     }
 
     if (isEmailInput) {
       const normalizedEmail = rawIdentifier.toLowerCase();
+      if (portalRole === 'STUDENT' && !STUDENT_EMAIL_REGEX.test(normalizedEmail)) {
+        throw new AppError(
+          403,
+          'INVALID_COLLEGE_ID',
+          'Student login requires your official email format: studentid@rguktong.ac.in (e.g. o220001@rguktong.ac.in).'
+        );
+      }
       user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+    } else if (isPhoneInput) {
       if (portalRole === 'STUDENT') {
-        const localPart = normalizedEmail.split('@')[0] || '';
-        if (!STUDENT_ID_PREFIX_REGEX.test(localPart)) {
-          throw new AppError(
-            403,
-            'INVALID_COLLEGE_ID',
-            'Student login only accepts College IDs or emails starting with O22, S22, R22, or N22.'
-          );
-        }
+        throw new AppError(
+          400,
+          'INVALID_COLLEGE_ID',
+          'Students must sign in with their College ID or studentid@rguktong.ac.in email.'
+        );
+      }
+      const digitsOnly = compactPhone.replace(/^\+/, '');
+      const candidates = [compactPhone];
+      if (digitsOnly !== compactPhone) candidates.push(digitsOnly);
+      if (digitsOnly.length > 10) candidates.push(digitsOnly.slice(-10));
+
+      for (const phoneCandidate of candidates) {
+        user = await prisma.user.findUnique({ where: { phone: phoneCandidate } });
+        if (user) break;
       }
     } else {
       if (!STUDENT_ID_FULL_REGEX.test(rawIdentifier)) {
         throw new AppError(
           400,
           'INVALID_COLLEGE_ID',
-          'Student College ID must start with O22, S22, R22, or N22.'
+          'Enter a valid RGUKT Student ID (e.g. O220001, O230001, S210001) or studentid@rguktong.ac.in email.'
         );
       }
       const normalizedRoll = rawIdentifier.toUpperCase();
@@ -178,6 +199,12 @@ function createAuthService(prisma, auditService) {
         include: { user: true },
       });
       user = studentRecord?.user || null;
+      // Fallback: also allow logging in with bare student ID matching <id>@rguktong.ac.in
+      if (!user) {
+        user = await prisma.user.findUnique({
+          where: { email: `${rawIdentifier.toLowerCase()}@rguktong.ac.in` },
+        });
+      }
     }
 
     if (!user || user.deletedAt) {
@@ -185,13 +212,17 @@ function createAuthService(prisma, auditService) {
       await auditService.log({
         action: 'AUTH_LOGIN_FAILED',
         entityType: 'USER',
-        newValues: { reason: isEmailInput ? 'UNKNOWN_EMAIL' : 'UNKNOWN_COLLEGE_ID' },
+        newValues: { reason: isEmailInput ? 'UNKNOWN_EMAIL' : isPhoneInput ? 'UNKNOWN_PHONE' : 'UNKNOWN_COLLEGE_ID' },
         req,
       });
       throw new AppError(
         401,
         'INVALID_CREDENTIALS',
-        isEmailInput ? 'Invalid email or password' : 'Invalid College ID or password'
+        isPhoneInput
+          ? 'Invalid phone number or password'
+          : isEmailInput
+            ? 'Invalid email or password'
+            : 'Invalid Student ID or password'
       );
     }
 
@@ -204,14 +235,20 @@ function createAuthService(prisma, auditService) {
     }
 
     if (user.role === 'STUDENT') {
+      if (isPhoneInput) {
+        throw new AppError(
+          403,
+          'INVALID_COLLEGE_ID',
+          'Students must sign in with their College ID or studentid@rguktong.ac.in email.'
+        );
+      }
       if (!studentRecord && prisma.student?.findUnique) {
         studentRecord = await prisma.student.findUnique({ where: { userId: user.id } });
       }
       const roll = studentRecord?.rollNumber || '';
-      const emailLocal = (user.email || '').split('@')[0] || '';
       const hasValidRoll = STUDENT_ID_PREFIX_REGEX.test(roll);
-      const hasValidEmailPrefix = STUDENT_ID_PREFIX_REGEX.test(emailLocal);
-      if (!hasValidRoll && !hasValidEmailPrefix) {
+      const hasValidEmail = STUDENT_EMAIL_REGEX.test(user.email || '');
+      if (!hasValidRoll && !hasValidEmail) {
         await auditService.log({
           actorUserId: user.id,
           actorRole: user.role,
@@ -223,7 +260,7 @@ function createAuthService(prisma, auditService) {
         throw new AppError(
           403,
           'INVALID_COLLEGE_ID',
-          'Student login only accepts College IDs starting with O22, S22, R22, or N22.'
+          'Student accounts must use a valid RGUKT ID and @rguktong.ac.in email.'
         );
       }
     }
@@ -596,13 +633,21 @@ function createAuthService(prisma, auditService) {
       throw new AppError(
         400,
         'INVALID_COLLEGE_ID',
-        'College ID must start with O22, S22, R22, or N22.'
+        'Enter a valid RGUKT Student ID (e.g. O220001, O230001, S210001).'
       );
     }
 
     const email = (payload.email && payload.email.trim())
       ? payload.email.trim().toLowerCase()
       : `${rollNumber.toLowerCase()}@rguktong.ac.in`;
+
+    if (!STUDENT_EMAIL_REGEX.test(email)) {
+      throw new AppError(
+        400,
+        'INVALID_STUDENT_EMAIL',
+        'Student email must follow the official format: studentid@rguktong.ac.in'
+      );
+    }
 
     // Run duplicate checks, hostel lookup, and Argon2 hashing in parallel to minimize Neon latency
     const [existingRoll, existingEmail, hostel, passwordHash] = await Promise.all([
