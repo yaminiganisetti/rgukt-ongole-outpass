@@ -81,6 +81,25 @@ export const registerStudentSchema = z
     message: 'Passwords do not match',
   });
 
+export const registerStaffSchema = z
+  .object({
+    fullName: z.string().trim().min(2, 'Enter your full name').max(150),
+    email: z.string().trim().email('Enter a valid email address').max(255),
+    phone: z
+      .string()
+      .trim()
+      .refine((v) => PHONE_REGEX.test(v.replace(/[\s\-()]/g, '')), 'Enter a valid 10-digit phone number'),
+    employeeCode: z.string().trim().max(40).optional().or(z.literal('')),
+    hostelBlockId: z.string().optional().or(z.literal('')),
+    gateId: z.string().optional().or(z.literal('')),
+    password: passwordPolicy,
+    confirmPassword: z.string().min(1, 'Confirm your password'),
+  })
+  .refine((v) => v.password === v.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'Passwords do not match',
+  });
+
 export const forgotPasswordSchema = z.object({
   email: z.string().trim().email('Enter a valid registered email address'),
 });

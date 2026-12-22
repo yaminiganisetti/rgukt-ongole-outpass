@@ -351,7 +351,7 @@ function createAuthService(prisma, auditService) {
       throw new AppError(
         403,
         'ACCOUNT_INACTIVE',
-        'Your account has been deactivated. Contact the administrator.'
+        'Your account is pending Admin activation or deactivated. Contact the administrator.'
       );
     }
 
@@ -484,7 +484,7 @@ function createAuthService(prisma, auditService) {
       throw new AppError(
         403,
         'ACCOUNT_INACTIVE',
-        'Your account has been deactivated. Contact the administrator.'
+        'Your account is pending Admin activation or deactivated. Contact the administrator.'
       );
     }
 
@@ -713,6 +713,144 @@ function createAuthService(prisma, auditService) {
       orderBy: { code: 'asc' },
       select: { id: true, code: true, name: true, curfewTime: true },
     });
+  }
+
+  async function listPublicGates() {
+    if (!prisma.gate?.findMany) return [];
+    return prisma.gate.findMany({
+      where: { isActive: true, deletedAt: null },
+      orderBy: { code: 'asc' },
+      select: { id: true, code: true, name: true },
+    });
+  }
+
+  async function registerStaff({ payload, req }) {
+    const role = payload.role;
+    if (role !== 'WARDEN' && role !== 'SECURITY') {
+      throw new AppError(400, 'INVALID_ROLE', 'Self-registration is only allowed for Warden or Security roles.');
+    }
+
+    const email = payload.email.trim().toLowerCase();
+    const phone = payload.phone.replace(/[\s\-()]/g, '');
+    const autoPrefix = role === 'WARDEN' ? 'WRD' : 'SEC';
+    const employeeCode = (
+      payload.employeeCode?.trim() || `${autoPrefix}-${crypto.randomInt(100000, 999999)}`
+    ).toUpperCase();
+    const designation =
+      payload.designation?.trim() || (role === 'WARDEN' ? 'Hostel Warden' : 'Gate Security Officer');
+
+    const [existingEmail, existingPhone, existingCode, hostel, gate, passwordHash] = await Promise.all([
+      prisma.user.findUnique({ where: { email }, select: { id: true } }),
+      prisma.user.findUnique({ where: { phone }, select: { id: true } }),
+      prisma.staff.findUnique({ where: { employeeCode }, select: { id: true } }),
+      role === 'WARDEN' && payload.hostelBlockId
+        ? prisma.hostelBlock.findUnique({
+            where: { id: payload.hostelBlockId },
+            select: { id: true, code: true, isActive: true, deletedAt: true },
+          })
+        : Promise.resolve(null),
+      role === 'SECURITY' && payload.gateId
+        ? prisma.gate.findUnique({
+            where: { id: payload.gateId },
+            select: { id: true, code: true, isActive: true, deletedAt: true },
+          })
+        : Promise.resolve(null),
+      hashPassword(payload.password),
+    ]);
+
+    if (existingEmail) {
+      throw new AppError(409, 'EMAIL_EXISTS', 'An account with this email already exists.');
+    }
+    if (existingPhone) {
+      throw new AppError(409, 'PHONE_EXISTS', 'An account with this phone number already exists.');
+    }
+    if (existingCode) {
+      throw new AppError(409, 'EMPLOYEE_CODE_EXISTS', 'An account with this Employee ID already exists.');
+    }
+    if (role === 'WARDEN' && payload.hostelBlockId && (!hostel || !hostel.isActive || hostel.deletedAt)) {
+      throw new AppError(400, 'INVALID_HOSTEL', 'Selected hostel block is not available.');
+    }
+    if (role === 'SECURITY' && payload.gateId && (!gate || !gate.isActive || gate.deletedAt)) {
+      throw new AppError(400, 'INVALID_GATE', 'Selected gate is not available.');
+    }
+
+    const assignmentCreate =
+      role === 'WARDEN' && hostel
+        ? [{ hostelBlockId: hostel.id, roleLabel: 'Hostel Warden', isPrimary: true, isActive: true }]
+        : role === 'SECURITY' && gate
+          ? [{ gateId: gate.id, roleLabel: 'Gate Officer', isPrimary: true, isActive: true }]
+          : [];
+
+    const created = await prisma.user.create({
+      data: {
+        fullName: payload.fullName.trim(),
+        email,
+        phone,
+        passwordHash,
+        role,
+        isActive: false, // Pending Admin activation for security
+        staffProfile: {
+          create: {
+            employeeCode,
+            designation,
+            isOnDuty: false,
+            ...(assignmentCreate.length ? { assignments: { create: assignmentCreate } } : {}),
+          },
+        },
+      },
+      select: {
+        id: true,
+        email: true,
+        phone: true,
+        fullName: true,
+        role: true,
+        isActive: true,
+        staffProfile: { select: { employeeCode: true, designation: true } },
+      },
+    });
+
+    // Notify all active administrators so they can activate the pending staff account
+    if (prisma.user?.findMany && prisma.notification?.createMany) {
+      try {
+        const admins = await prisma.user.findMany({
+          where: { role: 'ADMIN', isActive: true, deletedAt: null },
+          select: { id: true },
+        });
+        if (admins.length > 0) {
+          await prisma.notification.createMany({
+            data: admins.map((a) => ({
+              userId: a.id,
+              eventType: 'STAFF_SIGNUP_PENDING',
+              title: `New ${role === 'WARDEN' ? 'Warden' : 'Security'} Request: ${created.fullName}`,
+              message: `${created.fullName} (${email}, ${phone}) requested a ${role} account. Activate it in User Accounts.`,
+              channel: 'IN_APP',
+              status: 'DELIVERED',
+              metadata: { pendingUserId: created.id, role, employeeCode },
+            })),
+          });
+        }
+      } catch {
+        // Non-blocking notification
+      }
+    }
+
+    Promise.resolve(
+      auditService.log({
+        actorUserId: created.id,
+        actorRole: role,
+        action: 'AUTH_STAFF_SIGNUP_PENDING',
+        entityType: 'USER',
+        entityId: created.id,
+        newValues: { role, email, phone, employeeCode, isActive: false },
+        req,
+      })
+    ).catch(() => {});
+
+    return {
+      pendingApproval: true,
+      user: created,
+      message: `Account submitted. An Admin must activate your ${role === 'WARDEN' ? 'Warden' : 'Security'} account before you can sign in.`,
+    };
   }
 
   async function registerStudent({ payload, req }) {
@@ -981,7 +1119,9 @@ function createAuthService(prisma, auditService) {
     loadUserProfile,
     updateMyProfile,
     listPublicHostels,
+    listPublicGates,
     registerStudent,
+    registerStaff,
     login,
     refresh,
     logout,

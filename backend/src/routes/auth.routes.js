@@ -1,11 +1,13 @@
 const express = require('express');
 const { validate } = require('../middleware/validate');
-const { loginSchema, registerStudentSchema, forgotPasswordSchema, resetPasswordSchema, changePasswordSchema, updateMyProfileSchema, uuidParamSchema } = require('../validators/auth.validators');
+const { loginSchema, registerStudentSchema, registerStaffSchema, forgotPasswordSchema, resetPasswordSchema, changePasswordSchema, updateMyProfileSchema, uuidParamSchema } = require('../validators/auth.validators');
 
 function createAuthRouter({ controller, authenticate, limiters }) {
   const router = express.Router();
   router.get('/hostels', controller.listPublicHostels);
+  router.get('/gates', controller.listPublicGates);
   router.post('/register', limiters.loginLimiter, validate(registerStudentSchema), controller.register);
+  router.post('/register-staff', limiters.loginLimiter, validate(registerStaffSchema), controller.registerStaff);
   router.post('/login', limiters.loginLimiter, validate(loginSchema), controller.login);
   router.post('/refresh', controller.refresh);
   router.post('/logout', controller.logout);

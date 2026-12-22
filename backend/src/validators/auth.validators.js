@@ -83,6 +83,24 @@ const registerStudentSchema = z
     }
   });
 
+const registerStaffSchema = z.object({
+  role: z.enum(['WARDEN', 'SECURITY'], {
+    errorMap: () => ({ message: 'Select Warden or Security role' }),
+  }),
+  fullName: z.string().trim().min(2, 'Full name is required').max(150),
+  email: emailSchema,
+  phone: z
+    .string()
+    .trim()
+    .transform((v) => v.replace(/[\s\-()]/g, ''))
+    .refine((v) => PHONE_REGEX.test(v), 'Enter a valid 10-digit phone number'),
+  employeeCode: z.string().trim().max(40).optional().or(z.literal('')),
+  designation: z.string().trim().max(120).optional().or(z.literal('')),
+  hostelBlockId: z.string().uuid('Select a valid hostel block').optional().or(z.literal('')),
+  gateId: z.string().uuid('Select a valid gate').optional().or(z.literal('')),
+  password: passwordPolicy,
+});
+
 const forgotPasswordSchema = z.object({ email: emailSchema });
 
 const resetPasswordSchema = z
@@ -144,6 +162,7 @@ module.exports = {
   passwordPolicy,
   loginSchema,
   registerStudentSchema,
+  registerStaffSchema,
   forgotPasswordSchema,
   resetPasswordSchema,
   changePasswordSchema,

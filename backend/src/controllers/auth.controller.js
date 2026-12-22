@@ -11,6 +11,22 @@ function createAuthController(authService) {
         return next(err);
       }
     },
+    async listPublicGates(_req, res, next) {
+      try {
+        const gates = await authService.listPublicGates();
+        return sendSuccess(res, { gates }, 'Active gates loaded');
+      } catch (err) {
+        return next(err);
+      }
+    },
+    async registerStaff(req, res, next) {
+      try {
+        const result = await authService.registerStaff({ payload: req.body, req });
+        return sendSuccess(res, result, result.message, 201);
+      } catch (err) {
+        return next(err);
+      }
+    },
     async register(req, res, next) {
       try {
         const result = await authService.registerStudent({ payload: req.body, req });

@@ -30,6 +30,7 @@ import { extractPhonesFromImage, formatPhoneDisplay, normalizePhoneList } from '
 import {
   ACADEMIC_YEAR_OPTIONS,
   loginSchema,
+  registerStaffSchema,
   registerStudentSchema,
   studentLoginSchema,
 } from '../lib/authSchemas';
@@ -75,12 +76,14 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [selectedRole, setSelectedRole] = useState('STUDENT');
-  const [mode, setMode] = useState('login'); // 'login' | 'register' (Student only)
+  const [mode, setMode] = useState('login'); // 'login' | 'register'
   const [showPassword, setShowPassword] = useState(false);
   const [showRegPassword, setShowRegPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [serverError, setServerError] = useState('');
+  const [staffRegSuccess, setStaffRegSuccess] = useState('');
   const [hostels, setHostels] = useState([]);
+  const [gates, setGates] = useState([]);
   const [idCardFront, setIdCardFront] = useState('');
   const [idCardBack, setIdCardBack] = useState('');
   const [undertakingLetter, setUndertakingLetter] = useState('');
@@ -94,7 +97,9 @@ export function LoginPage() {
 
   const activeTab = ALL_ROLE_TABS.find((t) => t.key === selectedRole) || PRIMARY_ROLE_TABS[0];
   const isStudentTab = selectedRole === 'STUDENT';
-  const isRegisterMode = isStudentTab && mode === 'register';
+  const isStaffRegisterable = selectedRole === 'WARDEN' || selectedRole === 'SECURITY';
+  const isRegisterMode = (isStudentTab || isStaffRegisterable) && mode === 'register';
+  const isStaffRegisterMode = isStaffRegisterable && mode === 'register';
 
   const loginForm = useForm({
     resolver: zodResolver(isStudentTab ? studentLoginSchema : loginSchema),
@@ -117,26 +122,51 @@ export function LoginPage() {
     },
   });
 
+  const staffRegisterForm = useForm({
+    resolver: zodResolver(registerStaffSchema),
+    defaultValues: {
+      fullName: '',
+      email: '',
+      phone: '',
+      employeeCode: '',
+      hostelBlockId: '',
+      gateId: '',
+      password: '',
+      confirmPassword: '',
+    },
+  });
+
   const selectedGender = registerForm.watch('gender');
 
   useEffect(() => {
-    if (!isRegisterMode || hostels.length > 0) return;
+    if (!isRegisterMode) return;
     let active = true;
-    api
-      .get('/auth/hostels', { _skipRefresh: true })
-      .then((res) => {
-        if (active) setHostels(res.data?.data?.hostels || []);
-      })
-      .catch(() => {});
+    if ((isStudentTab || selectedRole === 'WARDEN') && hostels.length === 0) {
+      api
+        .get('/auth/hostels', { _skipRefresh: true })
+        .then((res) => {
+          if (active) setHostels(res.data?.data?.hostels || []);
+        })
+        .catch(() => {});
+    }
+    if (selectedRole === 'SECURITY' && gates.length === 0) {
+      api
+        .get('/auth/gates', { _skipRefresh: true })
+        .then((res) => {
+          if (active) setGates(res.data?.data?.gates || []);
+        })
+        .catch(() => {});
+    }
     return () => {
       active = false;
     };
-  }, [isRegisterMode, hostels.length]);
+  }, [isRegisterMode, isStudentTab, selectedRole, hostels.length, gates.length]);
 
   function switchRole(nextRole) {
     setSelectedRole(nextRole);
     setMode('login');
     setServerError('');
+    setStaffRegSuccess('');
     loginForm.clearErrors();
     loginForm.reset({ identifier: '', password: '' });
   }
@@ -144,9 +174,11 @@ export function LoginPage() {
   function switchMode(nextMode) {
     setMode(nextMode);
     setServerError('');
+    setStaffRegSuccess('');
     setDocError('');
     loginForm.clearErrors();
     registerForm.clearErrors();
+    staffRegisterForm.clearErrors();
   }
 
   async function handleDocUpload(field, file) {
@@ -248,6 +280,34 @@ export function LoginPage() {
     }
   }
 
+  async function onStaffRegisterSubmit(values) {
+    setServerError('');
+    setStaffRegSuccess('');
+    try {
+      const res = await api.post(
+        '/auth/register-staff',
+        {
+          role: selectedRole,
+          fullName: values.fullName,
+          email: values.email,
+          phone: values.phone.replace(/[\s\-()]/g, ''),
+          employeeCode: values.employeeCode?.trim() || undefined,
+          hostelBlockId: selectedRole === 'WARDEN' && values.hostelBlockId ? values.hostelBlockId : undefined,
+          gateId: selectedRole === 'SECURITY' && values.gateId ? values.gateId : undefined,
+          password: values.password,
+        },
+        { _skipRefresh: true }
+      );
+      setStaffRegSuccess(
+        res.data?.message ||
+          `Account submitted. An Admin must activate your ${selectedRole === 'WARDEN' ? 'Warden' : 'Security'} account before you can sign in.`
+      );
+      staffRegisterForm.reset();
+    } catch (err) {
+      setServerError(extractApiError(err, 'Unable to create account. Please try again.'));
+    }
+  }
+
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-surface-bg">
       {/* Left Institutional Maroon Panel */}
@@ -319,7 +379,11 @@ export function LoginPage() {
                   <span>Back to sign in</span>
                 </button>
                 <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-                  Create Account
+                  {isStaffRegisterMode
+                    ? selectedRole === 'WARDEN'
+                      ? 'Create Warden Account'
+                      : 'Create Security Account'
+                    : 'Create Account'}
                 </h2>
               </div>
             ) : (
@@ -368,7 +432,221 @@ export function LoginPage() {
               </Alert>
             )}
 
-            {isRegisterMode ? (
+            {isStaffRegisterMode ? (
+              staffRegSuccess ? (
+                <div className="space-y-4">
+                  <Alert tone="success">{staffRegSuccess}</Alert>
+                  <button
+                    type="button"
+                    onClick={() => switchMode('login')}
+                    className="btn-primary w-full"
+                  >
+                    Back to sign in
+                  </button>
+                </div>
+              ) : (
+                <form
+                  onSubmit={staffRegisterForm.handleSubmit(onStaffRegisterSubmit)}
+                  className="space-y-3.5"
+                  noValidate
+                >
+                  <div>
+                    <label htmlFor="staffFullName" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Full Name
+                    </label>
+                    <div className="relative">
+                      <User className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="staffFullName"
+                        type="text"
+                        placeholder="Your full name"
+                        className="input-field pl-10 py-2"
+                        {...staffRegisterForm.register('fullName')}
+                      />
+                    </div>
+                    {staffRegisterForm.formState.errors.fullName && (
+                      <p className="mt-1 text-xs text-brand-700">
+                        {staffRegisterForm.formState.errors.fullName.message}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="staffEmail" className="block text-xs font-semibold text-slate-700 mb-1">
+                        Email
+                      </label>
+                      <div className="relative">
+                        <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          id="staffEmail"
+                          type="email"
+                          placeholder="name@rguktong.ac.in"
+                          className="input-field pl-10 py-2"
+                          {...staffRegisterForm.register('email')}
+                        />
+                      </div>
+                      {staffRegisterForm.formState.errors.email && (
+                        <p className="mt-1 text-xs text-brand-700">
+                          {staffRegisterForm.formState.errors.email.message}
+                        </p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label htmlFor="staffPhone" className="block text-xs font-semibold text-slate-700 mb-1">
+                        Phone Number
+                      </label>
+                      <div className="relative">
+                        <Phone className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          id="staffPhone"
+                          type="tel"
+                          placeholder="10-digit number"
+                          className="input-field pl-10 py-2"
+                          {...staffRegisterForm.register('phone')}
+                        />
+                      </div>
+                      {staffRegisterForm.formState.errors.phone && (
+                        <p className="mt-1 text-xs text-brand-700">
+                          {staffRegisterForm.formState.errors.phone.message}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="employeeCode" className="block text-xs font-semibold text-slate-700 mb-1">
+                        Employee ID (optional)
+                      </label>
+                      <input
+                        id="employeeCode"
+                        type="text"
+                        placeholder={selectedRole === 'WARDEN' ? 'e.g. WRD-102' : 'e.g. SEC-102'}
+                        className="input-field py-2 uppercase"
+                        {...staffRegisterForm.register('employeeCode')}
+                      />
+                    </div>
+
+                    {selectedRole === 'WARDEN' ? (
+                      <div>
+                        <label htmlFor="staffHostel" className="block text-xs font-semibold text-slate-700 mb-1">
+                          Hostel Block
+                        </label>
+                        <select
+                          id="staffHostel"
+                          className="input-field py-2"
+                          {...staffRegisterForm.register('hostelBlockId')}
+                        >
+                          <option value="">Select</option>
+                          {hostels.map((h) => (
+                            <option key={h.id} value={h.id}>
+                              {h.code}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : (
+                      <div>
+                        <label htmlFor="staffGate" className="block text-xs font-semibold text-slate-700 mb-1">
+                          Assigned Gate
+                        </label>
+                        <select
+                          id="staffGate"
+                          className="input-field py-2"
+                          {...staffRegisterForm.register('gateId')}
+                        >
+                          <option value="">Select</option>
+                          {gates.map((g) => (
+                            <option key={g.id} value={g.id}>
+                              {g.code} · {g.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="staffPassword" className="block text-xs font-semibold text-slate-700 mb-1">
+                        Password
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="staffPassword"
+                          type={showRegPassword ? 'text' : 'password'}
+                          placeholder="Strong password"
+                          className="input-field py-2 pr-10"
+                          {...staffRegisterForm.register('password')}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowRegPassword((prev) => !prev)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                          aria-label={showRegPassword ? 'Hide password' : 'Show password'}
+                        >
+                          {showRegPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                      {staffRegisterForm.formState.errors.password && (
+                        <p className="mt-1 text-xs text-brand-700">
+                          {staffRegisterForm.formState.errors.password.message}
+                        </p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label htmlFor="staffConfirmPassword" className="block text-xs font-semibold text-slate-700 mb-1">
+                        Confirm Password
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="staffConfirmPassword"
+                          type={showConfirmPassword ? 'text' : 'password'}
+                          placeholder="Re-enter password"
+                          className="input-field py-2 pr-10"
+                          {...staffRegisterForm.register('confirmPassword')}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowConfirmPassword((prev) => !prev)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                          aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                        >
+                          {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                      {staffRegisterForm.formState.errors.confirmPassword && (
+                        <p className="mt-1 text-xs text-brand-700">
+                          {staffRegisterForm.formState.errors.confirmPassword.message}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-surface-muted">
+                    Requires Admin activation before first sign in.
+                  </p>
+
+                  <button
+                    type="submit"
+                    disabled={staffRegisterForm.formState.isSubmitting}
+                    className="btn-primary w-full mt-1"
+                  >
+                    {staffRegisterForm.formState.isSubmitting ? (
+                      <>
+                        <Spinner size="sm" className="border-white border-r-transparent" />
+                        <span>Submitting...</span>
+                      </>
+                    ) : (
+                      'Create account'
+                    )}
+                  </button>
+                </form>
+              )
+            ) : isRegisterMode ? (
               <form onSubmit={registerForm.handleSubmit(onRegisterSubmit)} className="space-y-3.5" noValidate>
                 <div>
                   <label htmlFor="fullName" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -889,7 +1167,7 @@ export function LoginPage() {
                     <ArrowLeft className="h-3.5 w-3.5" />
                     <span>Back to login</span>
                   </button>
-                ) : isStudentTab ? (
+                ) : (isStudentTab || isStaffRegisterable) ? (
                   <button
                     type="button"
                     onClick={() => switchMode('register')}
