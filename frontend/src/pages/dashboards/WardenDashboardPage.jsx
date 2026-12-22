@@ -110,12 +110,7 @@ export function WardenDashboardPage() {
 
           <section className="card-panel p-6">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900">Recent hostel requests</h2>
-                <p className="text-xs text-surface-muted">
-                  Review incoming hostel outpass requests and issue secure digital QR passes.
-                </p>
-              </div>
+              <h2 className="text-base font-semibold text-slate-900">Recent Requests</h2>
               <div className="flex items-center gap-2 flex-wrap">
                 {warden.assignedHostels.map((h) => (
                   <Badge key={h.id} tone="success">
@@ -133,11 +128,7 @@ export function WardenDashboardPage() {
             </div>
 
             {data.recentRequests.length === 0 ? (
-              <EmptyState
-                icon={Clock}
-                title="No requests in queue"
-                description="Outpass requests for your assigned hostel blocks will appear here."
-              />
+              <EmptyState icon={Clock} title="No requests yet" />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">

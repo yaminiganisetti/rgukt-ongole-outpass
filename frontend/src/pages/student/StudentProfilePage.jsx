@@ -130,8 +130,7 @@ export function StudentProfilePage() {
                   frontUrl={student.idCardFrontUrl}
                   backUrl={student.idCardBackUrl}
                   undertakingUrl={student.undertakingLetterUrl}
-                  title="Verification Documents"
-                  subtitle="Saved from your registration. Click any photo to zoom."
+                  title="Documents"
                 />
               </div>
             )}
@@ -139,10 +138,7 @@ export function StudentProfilePage() {
 
           {/* Editable contact information */}
           <section className="card-panel p-6 h-fit">
-            <h2 className="text-base font-semibold text-slate-900">Contact details</h2>
-            <p className="text-xs text-surface-muted mt-1 mb-5">
-              Institutional fields such as roll number and hostel block can only be modified by an administrator.
-            </p>
+            <h2 className="text-base font-semibold text-slate-900 mb-5">Contact Details</h2>
 
             {error && (
               <Alert tone="error" className="mb-4">

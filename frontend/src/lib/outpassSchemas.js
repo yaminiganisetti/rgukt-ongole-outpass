@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
 export const OUTPASS_CATEGORY_OPTIONS = [
-  { value: 'OVERNIGHT_PASS', label: 'Going to Home', hint: 'Multi-day or overnight home visit' },
-  { value: 'DAY_PASS', label: 'General Outing', hint: 'Same-day outing returning before hostel curfew' },
-  { value: 'EMERGENCY_PASS', label: 'Emergency', hint: 'Urgent medical or family emergency' },
+  { value: 'OVERNIGHT_PASS', label: 'Going to Home' },
+  { value: 'DAY_PASS', label: 'General Outing' },
+  { value: 'EMERGENCY_PASS', label: 'Emergency' },
 ];
 
 const phoneRegex = /^\+?[0-9]{10,15}$/;

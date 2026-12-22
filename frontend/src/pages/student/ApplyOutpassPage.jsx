@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { AlertTriangle, CalendarClock, MapPin, Send, UserCheck } from 'lucide-react';
+import { CalendarClock, MapPin, Send, UserCheck } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
 import { Alert, Badge, Spinner } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
@@ -48,7 +48,6 @@ export function ApplyOutpassPage() {
   });
 
   const selectedCategory = watch('category');
-  const isEmergency = selectedCategory === 'EMERGENCY_PASS' || selectedCategory === 'MEDICAL_PASS';
 
   useEffect(() => {
     let active = true;
@@ -120,10 +119,7 @@ export function ApplyOutpassPage() {
   }
 
   return (
-    <AppShell
-      title="Apply for Outpass"
-      subtitle="Submit a new digital outpass request for hostel warden approval"
-    >
+    <AppShell title="Apply for Outpass">
       {loadingProfile ? (
         <div className="py-16 flex justify-center">
           <Spinner size="lg" />
@@ -134,11 +130,8 @@ export function ApplyOutpassPage() {
           <aside className="card-panel p-6 h-fit space-y-4">
             <div className="flex items-center gap-2">
               <UserCheck className="h-5 w-5 text-brand-700" />
-              <h2 className="text-base font-semibold text-slate-900">Applicant details</h2>
+              <h2 className="text-base font-semibold text-slate-900">Student Details</h2>
             </div>
-            <p className="text-xs text-surface-muted">
-              Populated automatically from your institutional record and cannot be altered here.
-            </p>
             {student && (
               <dl className="space-y-2.5 text-sm pt-2 border-t border-surface-border">
                 <div>
@@ -175,25 +168,11 @@ export function ApplyOutpassPage() {
 
           {/* Application Form */}
           <section className="card-panel p-6 lg:col-span-2">
-            <h2 className="text-base font-semibold text-slate-900 mb-1">Outpass request details</h2>
-            <p className="text-xs text-surface-muted mb-5">
-              Choose whether you are <strong>Going to Home</strong>, taking a <strong>General Outing</strong>, or leaving for an <strong>Emergency</strong>. After submitting, visit your warden — they will call your parent to confirm and generate your separate <strong>OUT</strong> and <strong>IN</strong> QR codes.
-            </p>
+            <h2 className="text-base font-semibold text-slate-900 mb-5">Outpass Details</h2>
 
             {serverError && (
               <Alert tone="error" className="mb-5">
                 {serverError}
-              </Alert>
-            )}
-
-            {isEmergency && (
-              <Alert tone="warning" title="Priority emergency notice" className="mb-5">
-                <span className="inline-flex items-start gap-1.5">
-                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-                  <span>
-                    Emergency requests notify your hostel warden immediately. Use only for genuine urgent situations.
-                  </span>
-                </span>
               </Alert>
             )}
 
@@ -217,11 +196,8 @@ export function ApplyOutpassPage() {
                             : 'border-surface-border bg-white hover:border-brand-200'
                         }`}
                       >
-                        <p className={`text-sm font-bold ${active ? 'text-brand-800' : 'text-slate-900'}`}>
+                        <p className={`text-sm font-semibold text-center ${active ? 'text-brand-800' : 'text-slate-800'}`}>
                           {opt.label}
-                        </p>
-                        <p className="text-[11px] text-surface-muted mt-0.5 leading-snug">
-                          {opt.hint}
                         </p>
                       </button>
                     );
@@ -243,7 +219,7 @@ export function ApplyOutpassPage() {
                     <input
                       id="destination"
                       type="text"
-                      placeholder="City, hospital, or full destination"
+                      placeholder="Enter destination"
                       className="input-field pl-10"
                       {...register('destination')}
                     />
@@ -260,7 +236,7 @@ export function ApplyOutpassPage() {
                   <input
                     id="emergencyContact"
                     type="tel"
-                    placeholder="Warden will call this number"
+                    placeholder="10-digit number"
                     className="input-field"
                     {...register('emergencyContact')}
                   />
@@ -307,7 +283,7 @@ export function ApplyOutpassPage() {
                 <textarea
                   id="reason"
                   rows={3}
-                  placeholder="Provide a clear reason for your outpass request (minimum 10 characters)"
+                  placeholder="Enter reason"
                   className="input-field resize-none"
                   {...register('reason')}
                 />
@@ -319,12 +295,12 @@ export function ApplyOutpassPage() {
               {/* Additional Remarks */}
               <div>
                 <label htmlFor="remarks" className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Additional remarks <span className="text-surface-muted font-normal">(optional)</span>
+                  Remarks <span className="text-surface-muted font-normal">(optional)</span>
                 </label>
                 <textarea
                   id="remarks"
                   rows={2}
-                  placeholder="Travel details, accompanying person, or supporting notes"
+                  placeholder="Optional"
                   className="input-field resize-none"
                   {...register('remarks')}
                 />

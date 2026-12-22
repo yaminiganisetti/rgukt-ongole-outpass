@@ -141,12 +141,7 @@ export function StudentDashboardPage() {
 
             <section className="card-panel p-6 lg:col-span-2">
               <div className="flex items-center justify-between mb-4 gap-2">
-                <div>
-                  <h2 className="text-base font-semibold text-slate-900">Recent applications</h2>
-                  <p className="text-xs text-surface-muted">
-                    Select any row to inspect its approval timeline or manage the request.
-                  </p>
-                </div>
+                <h2 className="text-base font-semibold text-slate-900">Recent Applications</h2>
                 <Link
                   to="/student/applications"
                   className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:underline whitespace-nowrap"
@@ -157,11 +152,7 @@ export function StudentDashboardPage() {
               </div>
 
               {data.recentRequests.length === 0 ? (
-                <EmptyState
-                  icon={FileText}
-                  title="No outpass applications yet"
-                  description="Apply for a digital outpass to start your paperless approval workflow."
-                />
+                <EmptyState icon={FileText} title="No applications yet" />
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm text-left">

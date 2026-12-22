@@ -5,8 +5,8 @@ export function IdCardPreviewGrid({
   frontUrl,
   backUrl,
   undertakingUrl,
-  title = 'College ID Card & Verification Documents',
-  subtitle = 'Click any document to zoom in and verify details.',
+  title = 'Documents',
+  subtitle = '',
 }) {
   const [zoomed, setZoomed] = useState(null);
 

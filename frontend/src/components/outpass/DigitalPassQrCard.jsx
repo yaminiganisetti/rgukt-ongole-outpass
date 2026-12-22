@@ -83,9 +83,7 @@ export function DigitalPassQrCard({ outpassId }) {
             <img src={data.outQrDataUrl} alt={`OUT QR for ${data.passCode}`} className="h-40 w-40 block" />
           </div>
           <p className="text-[11px] text-surface-muted">
-            {data.outUsed
-              ? `Exited at ${formatDateTimeIST(data.exitedAt)}`
-              : 'Show this QR code to campus security when leaving.'}
+            {data.outUsed ? formatDateTimeIST(data.exitedAt) : 'Exit gate'}
           </p>
           {!data.outUsed && (
             <button
@@ -112,9 +110,7 @@ export function DigitalPassQrCard({ outpassId }) {
             <img src={data.inQrDataUrl} alt={`IN QR for ${data.passCode}`} className="h-40 w-40 block" />
           </div>
           <p className="text-[11px] text-surface-muted">
-            {data.inUsed
-              ? `Returned at ${formatDateTimeIST(data.enteredAt)}`
-              : 'Show this QR code to security when entering back into campus.'}
+            {data.inUsed ? formatDateTimeIST(data.enteredAt) : 'Return gate'}
           </p>
           {!data.inUsed && (
             <button
@@ -129,9 +125,6 @@ export function DigitalPassQrCard({ outpassId }) {
         </div>
       </div>
 
-      <p className="text-[11px] text-surface-muted text-center">
-        Neither QR code stores personal data — both are opaque single-use tokens verified strictly by the server.
-      </p>
     </div>
   );
 }

@@ -203,8 +203,7 @@ export function OutpassDetailPage() {
                     frontUrl={data.student?.idCardFrontUrl || data.idCardFrontUrl}
                     backUrl={data.student?.idCardBackUrl || data.idCardBackUrl}
                     undertakingUrl={data.student?.undertakingLetterUrl}
-                    title="Verification Documents"
-                    subtitle="Click any image to zoom in."
+                    title="Documents"
                   />
                 </div>
               )}

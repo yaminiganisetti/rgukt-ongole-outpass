@@ -49,9 +49,9 @@ export function WardenDutyCard({ onStatusChange }) {
       setFeedback(
         nextStatus
           ? updated?.unassignedWaitingCount > 0
-            ? `You are now ON DUTY. ${updated.unassignedWaitingCount} unassigned request(s) are waiting in your queue.`
-            : 'You are now ON DUTY. New student outpass requests for your hostels will notify you directly.'
-          : 'You are now OFF DUTY. New requests will notify other on-duty wardens or escalate to Admin.'
+            ? `On Duty · ${updated.unassignedWaitingCount} unassigned waiting`
+            : 'Marked ON DUTY'
+          : 'Marked OFF DUTY'
       );
       if (typeof onStatusChange === 'function') onStatusChange(updated);
     } catch (err) {
@@ -99,7 +99,7 @@ export function WardenDutyCard({ onStatusChange }) {
 
             <span className="inline-flex items-center gap-1 text-xs text-surface-muted">
               <Radio className="h-3.5 w-3.5 text-brand-700" />
-              {duty.onDutyWardensCount} warden{duty.onDutyWardensCount === 1 ? '' : 's'} active for your hostel(s)
+              {duty.onDutyWardensCount} on duty
             </span>
 
             {duty.unassignedWaitingCount > 0 && (
@@ -113,12 +113,12 @@ export function WardenDutyCard({ onStatusChange }) {
             )}
           </div>
 
-          <p className="text-xs text-surface-muted">
-            {duty.dutyUpdatedAt
-              ? `Last updated: ${formatDateTimeIST(duty.dutyUpdatedAt)}`
-              : 'Status not updated yet'}
-            {duty.dutyNote ? ` · "${duty.dutyNote}"` : ''}
-          </p>
+          {duty.dutyUpdatedAt && (
+            <p className="text-xs text-surface-muted">
+              {formatDateTimeIST(duty.dutyUpdatedAt)}
+              {duty.dutyNote ? ` · ${duty.dutyNote}` : ''}
+            </p>
+          )}
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">

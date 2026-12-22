@@ -135,21 +135,12 @@ export function AdminDashboardPage() {
             {/* Recent Audit Logs */}
             <section className="card-panel p-6 lg:col-span-2">
               <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h2 className="text-base font-semibold text-slate-900">Recent audit events</h2>
-                  <p className="text-xs text-surface-muted">
-                    Append-only authentication and governance activity trail.
-                  </p>
-                </div>
+                <h2 className="text-base font-semibold text-slate-900">Recent Audit Logs</h2>
                 <ShieldCheck className="h-5 w-5 text-brand-700" />
               </div>
 
               {data.recentAuditLogs.length === 0 ? (
-                <EmptyState
-                  icon={ShieldCheck}
-                  title="No audit events yet"
-                  description="Sign-ins, password changes, and administrative actions will be logged here."
-                />
+                <EmptyState icon={ShieldCheck} title="No audit events yet" />
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm text-left">

@@ -213,18 +213,15 @@ export function WardenRequestDetailPage() {
                   </Alert>
                 )}
 
-                {/* Step 1: Call Parent & Confirm */}
+                {/* Parent Verification */}
                 <div className="rounded-xl border border-brand-200 bg-brand-50/60 p-4 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                       <p className="text-xs font-bold uppercase tracking-wide text-brand-800">
-                        Step 1: Verify ID Card &amp; Call Parent
+                        Parent Verification
                       </p>
                       <p className="text-base font-bold text-slate-900 mt-0.5 tabular-nums">
-                        {data.emergencyContact || 'Not provided'}
-                      </p>
-                      <p className="text-[11px] text-surface-muted mt-0.5">
-                        Cross-check the parent phone number printed on the ID card back before calling.
+                        {data.emergencyContact || '—'}
                       </p>
                     </div>
                     {data.emergencyContact && (
@@ -249,29 +246,22 @@ export function WardenRequestDetailPage() {
                       undertakingUrl={data.student?.undertakingLetterUrl}
                       title={
                         data.student?.gender === 'FEMALE' || data.student?.undertakingLetterUrl
-                          ? 'Student ID Card & Undertaking Letter'
-                          : 'Student College ID Card'
+                          ? 'ID Card & Undertaking'
+                          : 'ID Card'
                       }
-                      subtitle="Tap any document to zoom in and verify the student & parent phone number."
                     />
-                  ) : (
-                    <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                      No College ID card photos found on this student&apos;s profile.
-                    </p>
-                  )}
+                  ) : null}
                 </div>
 
                 {data.canDecide && (
-                  <label className="flex items-start gap-2.5 text-sm text-slate-800 cursor-pointer select-none rounded-lg border border-surface-border p-3 bg-white">
+                  <label className="flex items-center gap-2.5 text-sm text-slate-800 cursor-pointer select-none rounded-lg border border-surface-border p-3 bg-white">
                     <input
                       type="checkbox"
                       checked={parentCallConfirmed}
                       onChange={(e) => setParentCallConfirmed(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 accent-brand-700"
+                      className="h-4 w-4 accent-brand-700"
                     />
-                    <span>
-                      <strong>I called the parent/guardian</strong> at the number above and confirmed permission for this outpass.
-                    </span>
+                    <span className="font-medium">Parent call confirmed</span>
                   </label>
                 )}
 
@@ -279,16 +269,14 @@ export function WardenRequestDetailPage() {
 
                 <div>
                   <label htmlFor="wardenRemarks" className="block text-sm font-medium text-slate-700 mb-1.5">
-                    {data.canEmergencyOverride && !data.canDecide
-                      ? 'Mandatory override justification'
-                      : 'Decision remarks (optional for approval, required for rejection)'}
+                    Remarks
                   </label>
                   <textarea
                     id="wardenRemarks"
-                    rows={3}
+                    rows={2}
                     value={remarks}
                     onChange={(e) => setRemarks(e.target.value)}
-                    placeholder="Add call confirmation notes, remarks, or rejection reason..."
+                    placeholder="Optional"
                     className="input-field resize-none"
                   />
                 </div>
@@ -301,7 +289,7 @@ export function WardenRequestDetailPage() {
                     className="btn-primary"
                   >
                     <CheckCircle2 className="h-4 w-4" />
-                    <span>{data.canDecide ? 'Approve & generate OUT / IN QR' : 'Override & approve'}</span>
+                    <span>{data.canDecide ? 'Approve' : 'Override & Approve'}</span>
                   </button>
                   <button
                     type="button"
@@ -310,7 +298,7 @@ export function WardenRequestDetailPage() {
                     className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-60"
                   >
                     <XCircle className="h-4 w-4" />
-                    <span>Reject request</span>
+                    <span>Reject</span>
                   </button>
                 </div>
               </section>
