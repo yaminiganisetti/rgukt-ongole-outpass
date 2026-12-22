@@ -15,6 +15,18 @@ export function formatDateTimeIST(value) {
   }).format(d);
 }
 
+export function formatDateIST(value) {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '—';
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: APP_TIMEZONE,
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(d);
+}
+
 export function formatRoleLabel(role) {
   const map = {
     STUDENT: 'Student',

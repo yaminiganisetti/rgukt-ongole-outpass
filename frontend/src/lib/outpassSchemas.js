@@ -41,7 +41,6 @@ export const applyOutpassSchema = z
     departureDate: z.string().min(1, 'Departure date is required'),
     departureTime: z.string().min(1, 'Departure time is required'),
     returnDate: z.string().min(1, 'Expected return date is required'),
-    returnTime: z.string().min(1, 'Expected return time is required'),
     emergencyContact: z
       .string()
       .trim()
@@ -50,22 +49,16 @@ export const applyOutpassSchema = z
   })
   .superRefine((data, ctx) => {
     const depIso = combineLocalDateTimeToISO(data.departureDate, data.departureTime);
-    const retIso = combineLocalDateTimeToISO(data.returnDate, data.returnTime);
     if (!depIso) {
       ctx.addIssue({ code: 'custom', path: ['departureDate'], message: 'Invalid departure date/time' });
       return;
     }
-    if (!retIso) {
-      ctx.addIssue({ code: 'custom', path: ['returnDate'], message: 'Invalid return date/time' });
-      return;
-    }
     const dep = new Date(depIso);
-    const ret = new Date(retIso);
-    if (ret <= dep) {
+    if (data.returnDate < data.departureDate) {
       ctx.addIssue({
         code: 'custom',
-        path: ['returnTime'],
-        message: 'Expected return must be after departure time',
+        path: ['returnDate'],
+        message: 'Expected return date must be on or after departure date',
       });
     }
     const isEmergency = data.category === 'EMERGENCY_PASS' || data.category === 'MEDICAL_PASS';
@@ -80,7 +73,7 @@ export const applyOutpassSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['returnDate'],
-        message: 'Day Pass must start and return on the same day',
+        message: 'General Outing must start and return on the same day',
       });
     }
   });

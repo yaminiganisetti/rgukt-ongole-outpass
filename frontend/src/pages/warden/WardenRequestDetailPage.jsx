@@ -6,7 +6,7 @@ import { OutpassTimeline } from '../../components/outpass/OutpassTimeline';
 import { IdCardPreviewGrid } from '../../components/outpass/IdCardPreviewGrid';
 import { Alert, Badge, Spinner } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
-import { formatCategoryLabel, formatDateTimeIST, getStatusMeta } from '../../lib/format';
+import { formatCategoryLabel, formatDateIST, formatDateTimeIST, getStatusMeta } from '../../lib/format';
 
 export function WardenRequestDetailPage() {
   const { id } = useParams();
@@ -179,8 +179,8 @@ export function WardenRequestDetailPage() {
                   <dd className="font-medium text-slate-900 mt-0.5">{formatDateTimeIST(data.departureAt)}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-surface-muted">Expected Return (IST)</dt>
-                  <dd className="font-medium text-slate-900 mt-0.5">{formatDateTimeIST(data.expectedReturnAt)}</dd>
+                  <dt className="text-xs text-surface-muted">Expected Return Date</dt>
+                  <dd className="font-medium text-slate-900 mt-0.5">{formatDateIST(data.expectedReturnAt)}</dd>
                 </div>
                 <div>
                   <dt className="text-xs text-surface-muted">Emergency Contact</dt>

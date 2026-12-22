@@ -43,7 +43,6 @@ export function ApplyOutpassPage() {
       departureDate: today,
       departureTime: '09:00',
       returnDate: today,
-      returnTime: '18:00',
       emergencyContact: '',
       remarks: '',
     },
@@ -82,7 +81,9 @@ export function ApplyOutpassPage() {
   async function onSubmit(values) {
     setServerError('');
     const departureAt = combineLocalDateTimeToISO(values.departureDate, values.departureTime);
-    const expectedReturnAt = combineLocalDateTimeToISO(values.returnDate, values.returnTime);
+    // Expected return time is derived automatically from hostel curfew (no manual return time required)
+    const defaultReturnTime = student?.hostelBlock?.curfewTime || '21:00';
+    const expectedReturnAt = combineLocalDateTimeToISO(values.returnDate, defaultReturnTime);
 
     try {
       const res = await api.post('/outpasses', {
@@ -285,22 +286,13 @@ export function ApplyOutpassPage() {
                     )}
                   </div>
 
-                  <div>
+                  <div className="sm:col-span-2">
                     <label htmlFor="returnDate" className="block text-xs font-medium text-slate-700 mb-1">
                       Expected return date
                     </label>
                     <input id="returnDate" type="date" className="input-field" {...register('returnDate')} />
                     {errors.returnDate && (
                       <p className="mt-1 text-xs text-red-700">{errors.returnDate.message}</p>
-                    )}
-                  </div>
-                  <div>
-                    <label htmlFor="returnTime" className="block text-xs font-medium text-slate-700 mb-1">
-                      Expected return time
-                    </label>
-                    <input id="returnTime" type="time" className="input-field" {...register('returnTime')} />
-                    {errors.returnTime && (
-                      <p className="mt-1 text-xs text-red-700">{errors.returnTime.message}</p>
                     )}
                   </div>
                 </div>
