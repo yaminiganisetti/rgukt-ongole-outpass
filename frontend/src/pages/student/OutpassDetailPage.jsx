@@ -199,13 +199,18 @@ export function OutpassDetailPage() {
                 )}
               </dl>
 
-              {(data.idCardFrontUrl || data.idCardBackUrl) && (
+              {(data.student?.idCardFrontUrl ||
+                data.student?.idCardBackUrl ||
+                data.student?.undertakingLetterUrl ||
+                data.idCardFrontUrl ||
+                data.idCardBackUrl) && (
                 <div className="mt-5 pt-5 border-t border-surface-border">
                   <IdCardPreviewGrid
-                    frontUrl={data.idCardFrontUrl}
-                    backUrl={data.idCardBackUrl}
-                    title="Uploaded College ID Card"
-                    subtitle="Click either image to zoom in."
+                    frontUrl={data.student?.idCardFrontUrl || data.idCardFrontUrl}
+                    backUrl={data.student?.idCardBackUrl || data.idCardBackUrl}
+                    undertakingUrl={data.student?.undertakingLetterUrl}
+                    title="Verification Documents"
+                    subtitle="Click any image to zoom in."
                   />
                 </div>
               )}

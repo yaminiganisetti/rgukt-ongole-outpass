@@ -242,16 +242,25 @@ export function WardenRequestDetailPage() {
                     )}
                   </div>
 
-                  {data.idCardFrontUrl || data.idCardBackUrl ? (
+                  {data.student?.idCardFrontUrl ||
+                  data.student?.idCardBackUrl ||
+                  data.student?.undertakingLetterUrl ||
+                  data.idCardFrontUrl ||
+                  data.idCardBackUrl ? (
                     <IdCardPreviewGrid
-                      frontUrl={data.idCardFrontUrl}
-                      backUrl={data.idCardBackUrl}
-                      title="Uploaded College ID Card"
-                      subtitle="Tap either side to zoom in and verify the student & parent phone number."
+                      frontUrl={data.student?.idCardFrontUrl || data.idCardFrontUrl}
+                      backUrl={data.student?.idCardBackUrl || data.idCardBackUrl}
+                      undertakingUrl={data.student?.undertakingLetterUrl}
+                      title={
+                        data.student?.gender === 'FEMALE' || data.student?.undertakingLetterUrl
+                          ? 'Student ID Card & Undertaking Letter'
+                          : 'Student College ID Card'
+                      }
+                      subtitle="Tap any document to zoom in and verify the student & parent phone number."
                     />
                   ) : (
                     <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                      No College ID card photos attached to this request.
+                      No College ID card photos found on this student&apos;s profile.
                     </p>
                   )}
                 </div>

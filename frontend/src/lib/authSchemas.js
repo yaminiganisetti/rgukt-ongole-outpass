@@ -64,7 +64,9 @@ export const registerStudentSchema = z
       .optional()
       .or(z.literal('')),
     academicYear: z.enum(ACADEMIC_YEAR_OPTIONS, { errorMap: () => ({ message: 'Select your year' }) }),
+    gender: z.enum(['MALE', 'FEMALE'], { errorMap: () => ({ message: 'Select your gender' }) }),
     hostelBlockId: z.string().optional().or(z.literal('')),
+    roomNumber: z.string().trim().max(20, 'Room number is too long').optional().or(z.literal('')),
     emergencyContact: z
       .string()
       .trim()

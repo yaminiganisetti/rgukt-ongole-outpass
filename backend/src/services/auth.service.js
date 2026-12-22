@@ -677,8 +677,36 @@ function createAuthService(prisma, auditService) {
       hostelBlockId = hostel.id;
     }
 
+    // Optional hostel room: find or create room inside the selected hostel block
+    let hostelRoomId = null;
+    const cleanRoomNumber = payload.roomNumber?.trim().toUpperCase() || '';
+    if (hostelBlockId && cleanRoomNumber && prisma.hostelRoom?.upsert) {
+      const floorGuess = Number.parseInt(cleanRoomNumber[0], 10);
+      const floorNumber = Number.isInteger(floorGuess) && floorGuess >= 0 && floorGuess <= 20 ? floorGuess : 1;
+      const room = await prisma.hostelRoom.upsert({
+        where: { hostelBlockId_roomNumber: { hostelBlockId, roomNumber: cleanRoomNumber } },
+        update: { isActive: true, deletedAt: null },
+        create: { hostelBlockId, roomNumber: cleanRoomNumber, floorNumber, capacity: 4, isActive: true },
+        select: { id: true },
+      });
+      hostelRoomId = room.id;
+    }
+
     const now = new Date();
     const emergencyContact = payload.emergencyContact?.trim() || null;
+    const gender = payload.gender || null;
+    const idCardFrontUrl = payload.idCardFrontUrl || null;
+    const idCardBackUrl = payload.idCardBackUrl || null;
+    const undertakingLetterUrl = payload.undertakingLetterUrl || null;
+
+    if (gender === 'FEMALE' && !undertakingLetterUrl) {
+      throw new AppError(
+        400,
+        'UNDERTAKING_REQUIRED',
+        'Female students must upload the undertaking letter to create an account.'
+      );
+    }
+
     const refreshToken = generateSecureToken(48);
     const refreshTokenHash = hashToken(refreshToken);
     const tokenFamily = generateUuid();
@@ -701,8 +729,13 @@ function createAuthService(prisma, auditService) {
             rollNumber,
             departmentName: 'Engineering',
             academicYear: payload.academicYear || 'E1',
+            gender,
             hostelBlockId,
+            hostelRoomId,
             emergencyContact,
+            idCardFrontUrl,
+            idCardBackUrl,
+            undertakingLetterUrl,
             isOutsideCampus: false,
           },
         },
@@ -736,6 +769,7 @@ function createAuthService(prisma, auditService) {
             departmentName: true,
             academicYear: true,
             batch: true,
+            gender: true,
             emergencyContact: true,
             isOutsideCampus: true,
             hostelBlock: { select: { id: true, code: true, name: true, curfewTime: true } },
@@ -759,7 +793,7 @@ function createAuthService(prisma, auditService) {
       sessionId,
     });
 
-    // Write audit log asynchronously so registration returns immediately
+    // Write audit log asynchronously so registration returns immediately (never store raw base64 docs)
     Promise.resolve(
       auditService.log({
         actorUserId: profile.id,
@@ -767,7 +801,16 @@ function createAuthService(prisma, auditService) {
         action: 'AUTH_STUDENT_REGISTERED',
         entityType: 'USER',
         entityId: profile.id,
-        newValues: { rollNumber, email, hostelBlockId },
+        newValues: {
+          rollNumber,
+          email,
+          gender,
+          hostelBlockId,
+          roomNumber: cleanRoomNumber || null,
+          hasIdCardFront: Boolean(idCardFrontUrl),
+          hasIdCardBack: Boolean(idCardBackUrl),
+          hasUndertakingLetter: Boolean(undertakingLetterUrl),
+        },
         req,
       })
     ).catch(() => {});

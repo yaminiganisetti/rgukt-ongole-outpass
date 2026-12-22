@@ -4,17 +4,21 @@ import { IdCard, X, ZoomIn } from 'lucide-react';
 export function IdCardPreviewGrid({
   frontUrl,
   backUrl,
-  title = 'College ID Card (Front & Back)',
-  subtitle = 'Click either side to zoom in and verify the parent phone number.',
+  undertakingUrl,
+  title = 'College ID Card & Verification Documents',
+  subtitle = 'Click any document to zoom in and verify details.',
 }) {
   const [zoomed, setZoomed] = useState(null);
 
-  if (!frontUrl && !backUrl) return null;
+  if (!frontUrl && !backUrl && !undertakingUrl) return null;
 
   const cards = [
-    { label: 'Front Side', url: frontUrl },
-    { label: 'Back Side (Parent Phone)', url: backUrl },
+    { label: 'ID Card — Front', url: frontUrl },
+    { label: 'ID Card — Back (Parent Phone)', url: backUrl },
+    { label: 'Undertaking Letter', url: undertakingUrl },
   ].filter((c) => Boolean(c.url));
+
+  const gridCols = cards.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2';
 
   return (
     <div className="space-y-2.5">
@@ -26,7 +30,7 @@ export function IdCardPreviewGrid({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className={`grid grid-cols-1 ${gridCols} gap-3`}>
         {cards.map((card) => (
           <button
             key={card.label}
@@ -37,13 +41,13 @@ export function IdCardPreviewGrid({
             <div className="aspect-[16/10] w-full overflow-hidden bg-white">
               <img
                 src={card.url}
-                alt={`College ID card ${card.label}`}
+                alt={card.label}
                 className="h-full w-full object-contain group-hover:scale-[1.02] transition-transform"
               />
             </div>
             <div className="flex items-center justify-between px-3 py-2 bg-white border-t border-slate-100">
-              <span className="text-xs font-semibold text-slate-800">{card.label}</span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-brand-700">
+              <span className="text-xs font-semibold text-slate-800 truncate">{card.label}</span>
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-brand-700 shrink-0">
                 <ZoomIn className="h-3.5 w-3.5" />
                 Zoom
               </span>
@@ -57,7 +61,7 @@ export function IdCardPreviewGrid({
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 p-4"
           role="dialog"
           aria-modal="true"
-          aria-label={`College ID card ${zoomed.label}`}
+          aria-label={zoomed.label}
           onClick={() => setZoomed(null)}
         >
           <div
@@ -65,12 +69,12 @@ export function IdCardPreviewGrid({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-3 px-1">
-              <p className="text-sm font-bold text-slate-900">College ID Card — {zoomed.label}</p>
+              <p className="text-sm font-bold text-slate-900">{zoomed.label}</p>
               <button
                 type="button"
                 onClick={() => setZoomed(null)}
                 className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-                aria-label="Close zoomed ID card"
+                aria-label="Close zoomed document"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -78,7 +82,7 @@ export function IdCardPreviewGrid({
             <div className="max-h-[75vh] overflow-auto rounded-xl bg-slate-100 flex items-center justify-center p-2">
               <img
                 src={zoomed.url}
-                alt={`College ID card ${zoomed.label} full view`}
+                alt={`${zoomed.label} full view`}
                 className="max-h-[70vh] w-auto object-contain rounded-lg"
               />
             </div>

@@ -6,17 +6,22 @@ import {
   Building2,
   Eye,
   EyeOff,
+  FileCheck2,
   GraduationCap,
+  IdCard,
   Lock,
   Mail,
   Phone,
   ScanLine,
   Settings,
   ShieldCheck,
+  Trash2,
+  Upload,
   User,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api, extractApiError } from '../lib/api';
+import { compressIdCardImage, estimateDataUrlKB } from '../lib/imageUtils';
 import {
   ACADEMIC_YEAR_OPTIONS,
   loginSchema,
@@ -73,6 +78,11 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState('');
   const [hostels, setHostels] = useState([]);
+  const [idCardFront, setIdCardFront] = useState('');
+  const [idCardBack, setIdCardBack] = useState('');
+  const [undertakingLetter, setUndertakingLetter] = useState('');
+  const [docError, setDocError] = useState('');
+  const [compressingDoc, setCompressingDoc] = useState(null);
 
   const activeTab = ALL_ROLE_TABS.find((t) => t.key === selectedRole) || PRIMARY_ROLE_TABS[0];
   const isStudentTab = selectedRole === 'STUDENT';
@@ -90,12 +100,16 @@ export function LoginPage() {
       rollNumber: '',
       email: '',
       academicYear: 'E1',
+      gender: 'MALE',
       hostelBlockId: '',
+      roomNumber: '',
       emergencyContact: '',
       password: '',
       confirmPassword: '',
     },
   });
+
+  const selectedGender = registerForm.watch('gender');
 
   useEffect(() => {
     if (!isRegisterMode || hostels.length > 0) return;
@@ -122,8 +136,25 @@ export function LoginPage() {
   function switchMode(nextMode) {
     setMode(nextMode);
     setServerError('');
+    setDocError('');
     loginForm.clearErrors();
     registerForm.clearErrors();
+  }
+
+  async function handleDocUpload(field, file) {
+    if (!file) return;
+    setDocError('');
+    setCompressingDoc(field);
+    try {
+      const dataUrl = await compressIdCardImage(file);
+      if (field === 'front') setIdCardFront(dataUrl);
+      else if (field === 'back') setIdCardBack(dataUrl);
+      else setUndertakingLetter(dataUrl);
+    } catch (err) {
+      setDocError(err?.message || 'Unable to process image.');
+    } finally {
+      setCompressingDoc(null);
+    }
   }
 
   async function onLoginSubmit(values) {
@@ -147,14 +178,28 @@ export function LoginPage() {
 
   async function onRegisterSubmit(values) {
     setServerError('');
+    setDocError('');
+    if (!idCardFront || !idCardBack) {
+      setDocError('Please upload both Front and Back photos of your College ID card.');
+      return;
+    }
+    if (values.gender === 'FEMALE' && !undertakingLetter) {
+      setDocError('Female students must upload the signed undertaking letter.');
+      return;
+    }
     try {
       const user = await registerStudent({
         fullName: values.fullName,
         rollNumber: values.rollNumber.trim().toUpperCase(),
         email: values.email?.trim() || undefined,
         academicYear: values.academicYear,
+        gender: values.gender,
         hostelBlockId: values.hostelBlockId || undefined,
+        roomNumber: values.roomNumber?.trim().toUpperCase() || undefined,
         emergencyContact: values.emergencyContact?.trim() || undefined,
+        idCardFrontUrl: idCardFront,
+        idCardBackUrl: idCardBack,
+        undertakingLetterUrl: values.gender === 'FEMALE' ? undertakingLetter : undefined,
         password: values.password,
       });
       navigate(getRoleHomePath(user.role), { replace: true });
@@ -218,8 +263,8 @@ export function LoginPage() {
       </div>
 
       {/* Right Auth Card Panel */}
-      <div className="flex-1 flex flex-col justify-center items-center px-5 py-8 sm:p-10 bg-white">
-        <div className="w-full max-w-[440px]">
+      <div className="flex-1 flex flex-col justify-center items-center px-5 py-8 sm:p-10 bg-white overflow-y-auto">
+        <div className={`w-full transition-all ${isRegisterMode ? 'max-w-[540px]' : 'max-w-[440px]'}`}>
           <div className="lg:hidden mb-6 flex items-center justify-center gap-2.5">
             <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200 overflow-hidden">
               <img
@@ -344,19 +389,33 @@ export function LoginPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label htmlFor="gender" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Gender
+                    </label>
+                    <select
+                      id="gender"
+                      className="input-field py-2"
+                      {...registerForm.register('gender')}
+                    >
+                      <option value="MALE">Male</option>
+                      <option value="FEMALE">Female</option>
+                    </select>
+                  </div>
+
                   <div>
                     <label htmlFor="hostelBlockId" className="block text-xs font-semibold text-slate-700 mb-1">
                       Hostel Block
                     </label>
                     <div className="relative">
-                      <Building2 className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Building2 className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <select
                         id="hostelBlockId"
-                        className="input-field pl-10 py-2"
+                        className="input-field pl-9 py-2"
                         {...registerForm.register('hostelBlockId')}
                       >
-                        <option value="">Select hostel</option>
+                        <option value="">Select</option>
                         {hostels.map((h) => (
                           <option key={h.id} value={h.id}>
                             {h.code}
@@ -366,6 +425,24 @@ export function LoginPage() {
                     </div>
                   </div>
 
+                  <div>
+                    <label htmlFor="roomNumber" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Hostel Room
+                    </label>
+                    <input
+                      id="roomNumber"
+                      type="text"
+                      placeholder="e.g. 204"
+                      className="input-field py-2 uppercase"
+                      {...registerForm.register('roomNumber')}
+                    />
+                    {registerForm.formState.errors.roomNumber && (
+                      <p className="mt-1 text-xs text-brand-700">{registerForm.formState.errors.roomNumber.message}</p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label htmlFor="emergencyContact" className="block text-xs font-semibold text-slate-700 mb-1">
                       Parent Phone
@@ -384,25 +461,95 @@ export function LoginPage() {
                       <p className="mt-1 text-xs text-brand-700">{registerForm.formState.errors.emergencyContact.message}</p>
                     )}
                   </div>
+
+                  <div>
+                    <label htmlFor="regEmail" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Email (optional)
+                    </label>
+                    <div className="relative">
+                      <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="regEmail"
+                        type="email"
+                        placeholder="o220001@rguktong.ac.in"
+                        className="input-field pl-10 py-2"
+                        {...registerForm.register('email')}
+                      />
+                    </div>
+                    {registerForm.formState.errors.email && (
+                      <p className="mt-1 text-xs text-brand-700">{registerForm.formState.errors.email.message}</p>
+                    )}
+                  </div>
                 </div>
 
-                <div>
-                  <label htmlFor="regEmail" className="block text-xs font-semibold text-slate-700 mb-1">
-                    Email (optional)
-                  </label>
-                  <div className="relative">
-                    <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      id="regEmail"
-                      type="email"
-                      placeholder="o220001@rguktong.ac.in"
-                      className="input-field pl-10 py-2"
-                      {...registerForm.register('email')}
-                    />
+                {/* Verification Documents: ID Card Front & Back (+ Undertaking Letter if Female) */}
+                <div className="rounded-xl border border-brand-200 bg-brand-50/40 p-3.5 space-y-2.5">
+                  <div className="flex items-center gap-2">
+                    <IdCard className="h-4 w-4 text-brand-700 shrink-0" />
+                    <p className="text-xs font-semibold text-slate-900">
+                      College ID Card (Front &amp; Back){selectedGender === 'FEMALE' ? ' + Undertaking Letter' : ''} <span className="text-brand-700">*</span>
+                    </p>
                   </div>
-                  {registerForm.formState.errors.email && (
-                    <p className="mt-1 text-xs text-brand-700">{registerForm.formState.errors.email.message}</p>
-                  )}
+
+                  {docError && <Alert tone="error" className="py-2 text-xs">{docError}</Alert>}
+
+                  <div className={`grid grid-cols-1 gap-2.5 ${selectedGender === 'FEMALE' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+                    {[
+                      { key: 'front', label: 'ID Front', value: idCardFront, icon: Upload, clear: () => setIdCardFront('') },
+                      { key: 'back', label: 'ID Back', value: idCardBack, icon: Upload, clear: () => setIdCardBack('') },
+                      ...(selectedGender === 'FEMALE'
+                        ? [{ key: 'undertaking', label: 'Undertaking', value: undertakingLetter, icon: FileCheck2, clear: () => setUndertakingLetter('') }]
+                        : []),
+                    ].map((doc) => {
+                      const Icon = doc.icon;
+                      return (
+                        <div
+                          key={doc.key}
+                          className="rounded-lg border border-dashed border-brand-300 bg-white p-2 flex flex-col justify-between gap-1.5"
+                        >
+                          {doc.value ? (
+                            <>
+                              <div className="aspect-[16/10] w-full overflow-hidden rounded bg-slate-100">
+                                <img src={doc.value} alt={doc.label} className="h-full w-full object-contain" />
+                              </div>
+                              <div className="flex items-center justify-between text-[10px]">
+                                <span className="font-semibold text-slate-700">
+                                  {doc.label} ({estimateDataUrlKB(doc.value)}KB)
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={doc.clear}
+                                  className="inline-flex items-center gap-0.5 text-red-700 hover:underline font-medium"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                            </>
+                          ) : (
+                            <label className="flex flex-col items-center justify-center py-3 px-1 text-center cursor-pointer hover:bg-brand-50/40 rounded transition-colors">
+                              {compressingDoc === doc.key ? (
+                                <Spinner size="sm" />
+                              ) : (
+                                <Icon className="h-4 w-4 text-brand-700 mb-1" />
+                              )}
+                              <span className="text-[11px] font-semibold text-slate-800">{doc.label}</span>
+                              <span className="text-[10px] text-surface-muted">Upload photo</span>
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                className="sr-only"
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  e.target.value = '';
+                                  handleDocUpload(doc.key, file);
+                                }}
+                              />
+                            </label>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

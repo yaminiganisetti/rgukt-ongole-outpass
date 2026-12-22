@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Save, UserCircle } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
+import { IdCardPreviewGrid } from '../../components/outpass/IdCardPreviewGrid';
 import { Alert, Spinner } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
 import { contactProfileSchema } from '../../lib/outpassSchemas';
@@ -115,7 +116,25 @@ export function StudentProfilePage() {
                   Room {student.hostelRoom?.roomNumber || '—'} · {student.hostelBlock?.curfewTime || '—'} IST
                 </dd>
               </div>
+              {student.gender && (
+                <div>
+                  <dt className="text-xs text-surface-muted">Gender</dt>
+                  <dd className="font-medium text-slate-900">{student.gender === 'FEMALE' ? 'Female' : 'Male'}</dd>
+                </div>
+              )}
             </dl>
+
+            {(student.idCardFrontUrl || student.idCardBackUrl || student.undertakingLetterUrl) && (
+              <div className="pt-4 border-t border-surface-border">
+                <IdCardPreviewGrid
+                  frontUrl={student.idCardFrontUrl}
+                  backUrl={student.idCardBackUrl}
+                  undertakingUrl={student.undertakingLetterUrl}
+                  title="Verification Documents"
+                  subtitle="Saved from your registration. Click any photo to zoom."
+                />
+              </div>
+            )}
           </section>
 
           {/* Editable contact information */}

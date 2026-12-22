@@ -298,6 +298,9 @@ function createMockPrisma() {
           ? { id: where.id, code: 'BH-1', name: 'Block BH-1', curfewTime: '21:00', isActive: true, deletedAt: null }
           : null,
     },
+    hostelRoom: {
+      upsert: async ({ create }) => ({ id: 'room-created-1', ...create }),
+    },
     gate: { count: async () => 2 },
   };
 
@@ -684,6 +687,34 @@ describe('CampusPass Phase 1 - Authentication & RBAC API', () => {
     assert.equal(ok.body.data.user.email, 'r220555@rguktong.ac.in');
     assert.ok(ok.body.data.accessToken);
     assert.match(ok.headers['set-cookie']?.join(';') || '', /campuspass_rt=/);
+
+    // Female registration without undertaking letter rejected
+    const femaleMissingDoc = await request(app).post('/api/auth/register').send({
+      fullName: 'Female Student',
+      rollNumber: 'o220888',
+      gender: 'FEMALE',
+      hostelBlockId: hostelId,
+      roomNumber: '204',
+      idCardFrontUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+      idCardBackUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+      password: 'NewStudent@2026!',
+    });
+    assert.equal(femaleMissingDoc.status, 400);
+
+    // Female registration WITH undertaking letter succeeds
+    const femaleOk = await request(app).post('/api/auth/register').send({
+      fullName: 'Female Student',
+      rollNumber: 'o220888',
+      gender: 'FEMALE',
+      hostelBlockId: hostelId,
+      roomNumber: '204',
+      idCardFrontUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+      idCardBackUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+      undertakingLetterUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+      password: 'NewStudent@2026!',
+    });
+    assert.equal(femaleOk.status, 201);
+    assert.equal(femaleOk.body.data.user.studentProfile.gender, 'FEMALE');
 
     // Duplicate College ID rejected
     const dup = await request(app).post('/api/auth/register').send({

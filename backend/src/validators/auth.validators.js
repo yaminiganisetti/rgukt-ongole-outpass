@@ -32,33 +32,54 @@ const loginSchema = z
   });
 
 const ACADEMIC_YEARS = ['PUC-1', 'PUC-2', 'E1', 'E2', 'E3', 'E4'];
+const MAX_DOC_DATA_URL_LENGTH = 1_200_000;
+const documentImageSchema = z
+  .string()
+  .trim()
+  .max(MAX_DOC_DATA_URL_LENGTH, 'Image is too large (max ~900 KB after compression)')
+  .regex(/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/, 'Upload a valid JPG, PNG, or WebP image');
 
-const registerStudentSchema = z.object({
-  fullName: z.string().trim().min(2, 'Full name is required').max(150),
-  rollNumber: z
-    .string()
-    .trim()
-    .min(4, 'Student ID is required')
-    .max(40)
-    .regex(STUDENT_ID_FULL_REGEX, 'Enter a valid RGUKT Student ID (e.g. O220001, O230001, S210001)'),
-  email: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .regex(STUDENT_EMAIL_REGEX, 'Use your official email format: studentid@rguktong.ac.in')
-    .max(255)
-    .optional()
-    .or(z.literal('')),
-  password: passwordPolicy,
-  academicYear: z.enum(ACADEMIC_YEARS).optional().default('E1'),
-  hostelBlockId: z.string().uuid('Select a valid hostel block').optional().or(z.literal('')),
-  emergencyContact: z
-    .string()
-    .trim()
-    .regex(PHONE_REGEX, 'Enter a valid 10-digit phone number')
-    .optional()
-    .or(z.literal('')),
-});
+const registerStudentSchema = z
+  .object({
+    fullName: z.string().trim().min(2, 'Full name is required').max(150),
+    rollNumber: z
+      .string()
+      .trim()
+      .min(4, 'Student ID is required')
+      .max(40)
+      .regex(STUDENT_ID_FULL_REGEX, 'Enter a valid RGUKT Student ID (e.g. O220001, O230001, S210001)'),
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(STUDENT_EMAIL_REGEX, 'Use your official email format: studentid@rguktong.ac.in')
+      .max(255)
+      .optional()
+      .or(z.literal('')),
+    password: passwordPolicy,
+    academicYear: z.enum(ACADEMIC_YEARS).optional().default('E1'),
+    gender: z.enum(['MALE', 'FEMALE']).optional(),
+    hostelBlockId: z.string().uuid('Select a valid hostel block').optional().or(z.literal('')),
+    roomNumber: z.string().trim().max(20, 'Room number is too long').optional().or(z.literal('')),
+    emergencyContact: z
+      .string()
+      .trim()
+      .regex(PHONE_REGEX, 'Enter a valid 10-digit phone number')
+      .optional()
+      .or(z.literal('')),
+    idCardFrontUrl: documentImageSchema.optional().or(z.literal('')),
+    idCardBackUrl: documentImageSchema.optional().or(z.literal('')),
+    undertakingLetterUrl: documentImageSchema.optional().or(z.literal('')),
+  })
+  .superRefine((data, ctx) => {
+    if (data.gender === 'FEMALE' && !data.undertakingLetterUrl) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['undertakingLetterUrl'],
+        message: 'Female students must upload the undertaking letter',
+      });
+    }
+  });
 
 const forgotPasswordSchema = z.object({ email: emailSchema });
 
