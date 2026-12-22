@@ -8,7 +8,6 @@ import {
   AlertTriangle,
   Siren,
   ArrowRight,
-  BarChart3,
 } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
 import { WardenDutyCard } from '../../components/warden/WardenDutyCard';
@@ -42,27 +41,15 @@ export function WardenDashboardPage() {
   }, []);
 
   const summary = data?.summary;
-  const warden = data?.warden;
 
   return (
     <AppShell
       title="Warden Dashboard"
-      subtitle={
-        warden
-          ? `${warden.employeeCode} · ${warden.assignedHostels.map((h) => h.code).join(', ') || 'All Hostels'}`
-          : 'Hostel approval and movement overview'
-      }
       actions={
-        <div className="flex items-center gap-2">
-          <Link to="/warden/reports" className="btn-secondary py-1.5 px-3 text-xs sm:text-sm">
-            <BarChart3 className="h-4 w-4" />
-            <span className="hidden sm:inline">Reports</span>
-          </Link>
-          <Link to="/warden/pending" className="btn-primary py-1.5 px-3 text-xs sm:text-sm">
-            <Clock className="h-4 w-4" />
-            <span className="hidden sm:inline">Pending Queue</span>
-          </Link>
-        </div>
+        <Link to="/warden/pending" className="btn-primary py-1.5 px-3 text-xs sm:text-sm">
+          <Clock className="h-4 w-4" />
+          <span className="hidden sm:inline">Pending</span>
+        </Link>
       }
     >
       {error && (
@@ -79,16 +66,16 @@ export function WardenDashboardPage() {
         <div className="space-y-6">
           <WardenDutyCard />
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
-            <StatCard label="Total Students" value={summary.totalStudents} icon={Users} />
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+            <StatCard label="Students" value={summary.totalStudents} icon={Users} />
             <Link to="/warden/pending" className="block hover:opacity-95 transition-opacity">
-              <StatCard label="Pending Queue" value={summary.pendingApprovals} icon={Clock} tone="warning" />
+              <StatCard label="Pending" value={summary.pendingApprovals} icon={Clock} tone="warning" />
             </Link>
             <Link to="/warden/approved" className="block hover:opacity-95 transition-opacity">
               <StatCard label="Approved" value={summary.approvedOutpasses} icon={CheckCircle2} />
             </Link>
             <Link to="/warden/outside" className="block hover:opacity-95 transition-opacity">
-              <StatCard label="Outside Now" value={summary.studentsOutside} icon={MapPin} />
+              <StatCard label="Outside" value={summary.studentsOutside} icon={MapPin} />
             </Link>
             <Link to="/warden/overdue" className="block hover:opacity-95 transition-opacity">
               <StatCard
@@ -109,22 +96,15 @@ export function WardenDashboardPage() {
           </div>
 
           <section className="card-panel p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div className="flex items-center justify-between gap-2 mb-4">
               <h2 className="text-base font-semibold text-slate-900">Recent Requests</h2>
-              <div className="flex items-center gap-2 flex-wrap">
-                {warden.assignedHostels.map((h) => (
-                  <Badge key={h.id} tone="success">
-                    {h.code} · Curfew {h.curfewTime}
-                  </Badge>
-                ))}
-                <Link
-                  to="/warden/pending"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:underline"
-                >
-                  <span>Open queue</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              </div>
+              <Link
+                to="/warden/pending"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:underline"
+              >
+                <span>View all</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
             </div>
 
             {data.recentRequests.length === 0 ? (
@@ -134,12 +114,12 @@ export function WardenDashboardPage() {
                 <table className="w-full text-sm text-left">
                   <thead className="text-xs uppercase text-surface-muted border-b border-surface-border">
                     <tr>
-                      <th className="py-2.5 pr-4 font-medium">Reference</th>
+                      <th className="py-2.5 pr-4 font-medium">Ref</th>
                       <th className="py-2.5 pr-4 font-medium">Student</th>
                       <th className="py-2.5 pr-4 font-medium">Hostel</th>
                       <th className="py-2.5 pr-4 font-medium">Category</th>
                       <th className="py-2.5 pr-4 font-medium">Destination</th>
-                      <th className="py-2.5 pr-4 font-medium">Departure (IST)</th>
+                      <th className="py-2.5 pr-4 font-medium">Departure</th>
                       <th className="py-2.5 font-medium">Status</th>
                     </tr>
                   </thead>
@@ -157,7 +137,7 @@ export function WardenDashboardPage() {
                             </Link>
                             {req.isEmergency && (
                               <Badge tone="danger" className="ml-2">
-                                Emergency
+                                Urgent
                               </Badge>
                             )}
                             {req.isUnassigned && (
@@ -167,7 +147,8 @@ export function WardenDashboardPage() {
                             )}
                           </td>
                           <td className="py-3 pr-4 text-slate-700 whitespace-nowrap">
-                            {req.student.user.fullName} ({req.student.rollNumber})
+                            <span className="font-medium text-slate-900">{req.student.user.fullName}</span>
+                            <span className="text-xs text-surface-muted ml-1.5">{req.student.rollNumber}</span>
                           </td>
                           <td className="py-3 pr-4 text-slate-700 whitespace-nowrap">
                             {req.hostelBlock?.code || '—'}
@@ -175,7 +156,7 @@ export function WardenDashboardPage() {
                           <td className="py-3 pr-4 text-slate-700 whitespace-nowrap">
                             {formatCategoryLabel(req.category)}
                           </td>
-                          <td className="py-3 pr-4 text-slate-700">{req.destination}</td>
+                          <td className="py-3 pr-4 text-slate-700 max-w-[160px] truncate">{req.destination}</td>
                           <td className="py-3 pr-4 text-surface-muted whitespace-nowrap">
                             {formatDateTimeIST(req.departureAt)}
                           </td>

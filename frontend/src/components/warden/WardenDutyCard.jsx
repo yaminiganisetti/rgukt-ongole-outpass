@@ -127,8 +127,8 @@ export function WardenDutyCard({ onStatusChange }) {
             maxLength={200}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="Optional shift note..."
-            className="input-field py-2 text-xs sm:w-48"
+            placeholder="Shift note"
+            className="input-field py-2 text-xs sm:w-44"
           />
           <button
             type="button"
@@ -171,7 +171,7 @@ export function WardenDutyCard({ onStatusChange }) {
       {showHistory && (
         <div className="mt-4 pt-4 border-t border-surface-border">
           <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700 mb-2">
-            Recent Duty History
+            Duty History
           </h3>
           {duty.dutyLogs?.length ? (
             <div className="overflow-x-auto">
@@ -180,7 +180,7 @@ export function WardenDutyCard({ onStatusChange }) {
                   <tr>
                     <th className="py-2 pr-4 font-medium">Status</th>
                     <th className="py-2 pr-4 font-medium">Note</th>
-                    <th className="py-2 font-medium">Timestamp (IST)</th>
+                    <th className="py-2 font-medium">Time</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-border">
@@ -201,7 +201,7 @@ export function WardenDutyCard({ onStatusChange }) {
               </table>
             </div>
           ) : (
-            <p className="text-xs text-surface-muted">No duty changes logged yet.</p>
+            <p className="text-xs text-surface-muted">No history yet.</p>
           )}
         </div>
       )}

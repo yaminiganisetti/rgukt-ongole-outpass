@@ -42,15 +42,15 @@ export function WardenRequestDetailPage() {
     const trimmed = remarks.trim();
 
     if (decision === 'APPROVED' && !isEmergencyOverride && !parentCallConfirmed) {
-      setDecisionError('Please call the parent and tick the confirmation box before approving.');
+      setDecisionError('Call parent and confirm before approving.');
       return;
     }
     if (isEmergencyOverride && trimmed.length < 10) {
-      setDecisionError('Emergency override requires written justification (minimum 10 characters).');
+      setDecisionError('Enter at least 10 characters.');
       return;
     }
     if (decision === 'REJECTED' && trimmed.length < 5) {
-      setDecisionError('Please enter rejection remarks (minimum 5 characters).');
+      setDecisionError('Enter at least 5 characters.');
       return;
     }
 
@@ -73,8 +73,8 @@ export function WardenRequestDetailPage() {
       setParentCallConfirmed(false);
       setFeedback(
         decision === 'APPROVED'
-          ? 'Outpass approved. Separate OUT QR and IN QR codes have been generated for the student.'
-          : 'Outpass request rejected. Student has been notified.'
+          ? 'Approved. OUT & IN QR codes generated.'
+          : 'Request rejected.'
       );
       loadDetail();
     } catch (err) {
@@ -107,12 +107,11 @@ export function WardenRequestDetailPage() {
 
   return (
     <AppShell
-      title={data ? `Review ${data.requestCode}` : 'Outpass Review'}
-      subtitle="Final institutional approval, history verification, and emergency override"
+      title={data ? data.requestCode : 'Outpass'}
       actions={
         <Link to="/warden/pending" className="btn-secondary py-1.5 px-3 text-xs sm:text-sm">
           <ArrowLeft className="h-4 w-4" />
-          <span className="hidden sm:inline">Back to queue</span>
+          <span className="hidden sm:inline">Back</span>
         </Link>
       }
     >
@@ -158,12 +157,12 @@ export function WardenRequestDetailPage() {
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-surface-muted">Hostel & Room</dt>
+                  <dt className="text-xs text-surface-muted">Hostel</dt>
                   <dd className="font-medium text-slate-900 mt-0.5">
                     {data.student?.hostelBlock?.code || '—'} · Room {data.student?.hostelRoom?.roomNumber || '—'}
                   </dd>
                   <dd className="text-xs text-surface-muted">
-                    Curfew: {data.student?.hostelBlock?.curfewTime || '—'} IST
+                    Curfew {data.student?.hostelBlock?.curfewTime || '—'}
                   </dd>
                 </div>
                 <div>
@@ -175,20 +174,20 @@ export function WardenRequestDetailPage() {
                   <dd className="font-medium text-slate-900 mt-0.5">{data.destination}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-surface-muted">Departure (IST)</dt>
+                  <dt className="text-xs text-surface-muted">Departure</dt>
                   <dd className="font-medium text-slate-900 mt-0.5">{formatDateTimeIST(data.departureAt)}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-surface-muted">Emergency Contact</dt>
+                  <dt className="text-xs text-surface-muted">Parent Phone</dt>
                   <dd className="font-medium text-slate-900 mt-0.5">{data.emergencyContact}</dd>
                 </div>
                 <div className="sm:col-span-2">
-                  <dt className="text-xs text-surface-muted">Reason for Leaving</dt>
+                  <dt className="text-xs text-surface-muted">Reason</dt>
                   <dd className="text-slate-800 mt-0.5">{data.reason}</dd>
                 </div>
                 {data.remarks && (
                   <div className="sm:col-span-2">
-                    <dt className="text-xs text-surface-muted">Student Remarks</dt>
+                    <dt className="text-xs text-surface-muted">Remarks</dt>
                     <dd className="text-slate-800 mt-0.5">{data.remarks}</dd>
                   </div>
                 )}
@@ -203,13 +202,13 @@ export function WardenRequestDetailPage() {
                     <ShieldAlert className="h-5 w-5 text-amber-700" />
                   )}
                   <h3 className="text-base font-semibold text-slate-900">
-                    {data.canDecide ? 'Final Warden Decision' : 'Emergency Override Workflow'}
+                    {data.canDecide ? 'Decision' : 'Emergency Override'}
                   </h3>
                 </div>
 
                 {data.canEmergencyOverride && !data.canDecide && (
-                  <Alert tone="warning" title="Emergency override">
-                    Override actions require a written audit justification (minimum 10 characters) and are permanently audited.
+                  <Alert tone="warning">
+                    Minimum 10-character reason required.
                   </Alert>
                 )}
 
@@ -310,7 +309,7 @@ export function WardenRequestDetailPage() {
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2">
                     <QrCode className="h-5 w-5 text-brand-700" />
-                    <h3 className="text-base font-semibold text-slate-900">Issued Digital Pass</h3>
+                    <h3 className="text-base font-semibold text-slate-900">Digital Pass</h3>
                   </div>
                   <Badge tone={data.digitalPass.status === 'ACTIVE' ? 'success' : 'neutral'}>
                     {data.digitalPass.status}
@@ -322,11 +321,11 @@ export function WardenRequestDetailPage() {
                     <dd className="font-mono font-semibold text-slate-900">{data.digitalPass.passCode}</dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-surface-muted">Actual Exit (IST)</dt>
+                    <dt className="text-xs text-surface-muted">Exit Time</dt>
                     <dd className="font-medium text-slate-900">{formatDateTimeIST(data.digitalPass.exitedAt)}</dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-surface-muted">Actual Return (IST)</dt>
+                    <dt className="text-xs text-surface-muted">Return Time</dt>
                     <dd className="font-medium text-slate-900">{formatDateTimeIST(data.digitalPass.enteredAt)}</dd>
                   </div>
                 </dl>
@@ -378,12 +377,12 @@ export function WardenRequestDetailPage() {
             {/* Previous Student Outpasses */}
             {data.studentHistory?.length > 0 && (
               <section className="card-panel p-6">
-                <h3 className="text-base font-semibold text-slate-900 mb-3">Previous student outpasses</h3>
+                <h3 className="text-base font-semibold text-slate-900 mb-3">Past Outpasses</h3>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm text-left">
                     <thead className="text-xs uppercase text-surface-muted border-b border-surface-border">
                       <tr>
-                        <th className="py-2 pr-3 font-medium">Reference</th>
+                        <th className="py-2 pr-3 font-medium">Ref</th>
                         <th className="py-2 pr-3 font-medium">Category</th>
                         <th className="py-2 pr-3 font-medium">Destination</th>
                         <th className="py-2 font-medium">Status</th>
@@ -413,7 +412,7 @@ export function WardenRequestDetailPage() {
           </div>
 
           <aside className="card-panel p-6 h-fit">
-            <h3 className="text-base font-semibold text-slate-900 mb-5">Application timeline</h3>
+            <h3 className="text-base font-semibold text-slate-900 mb-5">Timeline</h3>
             <OutpassTimeline steps={data.timeline || []} />
           </aside>
         </div>

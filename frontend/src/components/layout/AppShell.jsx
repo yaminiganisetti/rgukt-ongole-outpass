@@ -47,16 +47,16 @@ function getNavItems(role) {
   if (role === 'WARDEN') {
     return [
       { label: 'Dashboard', shortLabel: 'Home', to: '/warden', icon: LayoutDashboard, end: true, mobile: true },
-      { label: 'Pending Requests', shortLabel: 'Pending', to: '/warden/pending', icon: Clock, mobile: true },
-      { label: 'Approved Requests', shortLabel: 'Approved', to: '/warden/approved', icon: CheckCircle2, mobile: false },
-      { label: 'Rejected Requests', shortLabel: 'Rejected', to: '/warden/rejected', icon: XCircle, mobile: false },
-      { label: 'Active Outpasses', shortLabel: 'Active', to: '/warden/active', icon: QrCode, mobile: false },
-      { label: 'Students Outside', shortLabel: 'Outside', to: '/warden/outside', icon: MapPin, mobile: true },
-      { label: 'Overdue Students', shortLabel: 'Overdue', to: '/warden/overdue', icon: AlertTriangle, mobile: true },
-      { label: 'Emergency Requests', shortLabel: 'Urgent', to: '/warden/emergency', icon: Siren, mobile: true },
+      { label: 'Pending', shortLabel: 'Pending', to: '/warden/pending', icon: Clock, mobile: true },
+      { label: 'Approved', shortLabel: 'Approved', to: '/warden/approved', icon: CheckCircle2, mobile: false },
+      { label: 'Rejected', shortLabel: 'Rejected', to: '/warden/rejected', icon: XCircle, mobile: false },
+      { label: 'Active', shortLabel: 'Active', to: '/warden/active', icon: QrCode, mobile: false },
+      { label: 'Outside', shortLabel: 'Outside', to: '/warden/outside', icon: MapPin, mobile: true },
+      { label: 'Overdue', shortLabel: 'Overdue', to: '/warden/overdue', icon: AlertTriangle, mobile: true },
+      { label: 'Emergency', shortLabel: 'Urgent', to: '/warden/emergency', icon: Siren, mobile: true },
       { label: 'Reports', shortLabel: 'Reports', to: '/warden/reports', icon: BarChart3, mobile: false },
       { label: 'Notifications', shortLabel: 'Alerts', to: '/warden/notifications', icon: Bell, mobile: false },
-      { label: 'Account Security', shortLabel: 'Security', to: '/account/security', icon: Shield, mobile: false },
+      { label: 'Security', shortLabel: 'Security', to: '/account/security', icon: Shield, mobile: false },
     ];
   }
 

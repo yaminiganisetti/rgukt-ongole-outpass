@@ -13,9 +13,9 @@ export function IdCardPreviewGrid({
   if (!frontUrl && !backUrl && !undertakingUrl) return null;
 
   const cards = [
-    { label: 'ID Card — Front', url: frontUrl },
-    { label: 'ID Card — Back (Parent Phone)', url: backUrl },
-    { label: 'Undertaking Letter', url: undertakingUrl },
+    { label: 'ID Front', url: frontUrl },
+    { label: 'ID Back', url: backUrl },
+    { label: 'Undertaking', url: undertakingUrl },
   ].filter((c) => Boolean(c.url));
 
   const gridCols = cards.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2';

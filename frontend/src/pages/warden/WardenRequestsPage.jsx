@@ -8,18 +8,18 @@ import { formatCategoryLabel, formatDateTimeIST, getStatusMeta } from '../../lib
 import { OUTPASS_CATEGORY_OPTIONS } from '../../lib/outpassSchemas';
 
 const SCOPE_TITLES = {
-  pending: { title: 'Pending Requests', subtitle: 'Student outpass requests awaiting warden approval' },
-  approved: { title: 'Approved Requests', subtitle: 'Outpasses approved and issued digital passes' },
-  rejected: { title: 'Rejected Requests', subtitle: 'Requests declined by the hostel warden' },
-  active: { title: 'Active Outpasses', subtitle: 'Approved, outside-campus, and overdue outpasses' },
-  outside: { title: 'Students Outside', subtitle: 'Verified departures currently outside campus' },
-  overdue: { title: 'Overdue Students', subtitle: 'Students past their expected return time' },
-  emergency: { title: 'Emergency Requests', subtitle: 'Priority emergency and medical outpass applications' },
-  all: { title: 'All Hostel Requests', subtitle: 'Complete request history for assigned hostel blocks' },
+  pending: 'Pending',
+  approved: 'Approved',
+  rejected: 'Rejected',
+  active: 'Active Outpasses',
+  outside: 'Outside Campus',
+  overdue: 'Overdue',
+  emergency: 'Emergency',
+  all: 'All Requests',
 };
 
 export function WardenRequestsPage({ scope = 'pending' }) {
-  const header = SCOPE_TITLES[scope] || SCOPE_TITLES.all;
+  const title = SCOPE_TITLES[scope] || SCOPE_TITLES.all;
   const [items, setItems] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [category, setCategory] = useState('');
@@ -53,7 +53,7 @@ export function WardenRequestsPage({ scope = 'pending' }) {
   }, [loadList]);
 
   return (
-    <AppShell title={header.title} subtitle={header.subtitle}>
+    <AppShell title={title}>
       <div className="card-panel p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
           <div className="relative flex-1 max-w-sm">
@@ -62,7 +62,7 @@ export function WardenRequestsPage({ scope = 'pending' }) {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search student, roll no, ref, destination..."
+              placeholder="Search name, ID, ref..."
               className="input-field pl-10"
             />
           </div>
@@ -93,23 +93,19 @@ export function WardenRequestsPage({ scope = 'pending' }) {
             <Spinner />
           </div>
         ) : items.length === 0 ? (
-          <EmptyState
-            icon={FileText}
-            title="No matching requests"
-            description="No outpass records currently match this view and filter."
-          />
+          <EmptyState icon={FileText} title="No requests" />
         ) : (
           <>
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left">
                 <thead className="text-xs uppercase text-surface-muted border-b border-surface-border">
                   <tr>
-                    <th className="py-2.5 pr-4 font-medium">Reference</th>
+                    <th className="py-2.5 pr-4 font-medium">Ref</th>
                     <th className="py-2.5 pr-4 font-medium">Student</th>
-                    <th className="py-2.5 pr-4 font-medium">Hostel</th>
+                    <th className="py-2.5 pr-4 font-medium">Room</th>
                     <th className="py-2.5 pr-4 font-medium">Category</th>
                     <th className="py-2.5 pr-4 font-medium">Destination</th>
-                    <th className="py-2.5 pr-4 font-medium">Departure (IST)</th>
+                    <th className="py-2.5 pr-4 font-medium">Departure</th>
                     <th className="py-2.5 pr-4 font-medium">Status</th>
                     <th className="py-2.5 text-right font-medium">Action</th>
                   </tr>

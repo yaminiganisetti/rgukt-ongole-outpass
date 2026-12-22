@@ -37,7 +37,7 @@ export function WardenReportsPage() {
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-      setSuccess('Authorized CSV report downloaded successfully.');
+      setSuccess('CSV report downloaded.');
     } catch (err) {
       setError(extractApiError(err, 'Unable to export report.'));
     } finally {
@@ -46,21 +46,13 @@ export function WardenReportsPage() {
   }
 
   return (
-    <AppShell
-      title="Hostel Reports"
-      subtitle="Export authorized outpass and movement records for your assigned hostel blocks"
-    >
+    <AppShell title="Reports">
       <div className="card-panel p-6 max-w-2xl space-y-5">
         <div className="flex items-center gap-2.5">
           <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-50 text-brand-700">
             <FileSpreadsheet className="h-5 w-5" />
           </div>
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">Export CSV Report</h2>
-            <p className="text-xs text-surface-muted">
-              Scoped strictly to your assigned hostel blocks. Spreadsheet formulas are sanitized.
-            </p>
-          </div>
+          <h2 className="text-base font-semibold text-slate-900">Export CSV</h2>
         </div>
 
         {error && <Alert tone="error">{error}</Alert>}
@@ -69,17 +61,17 @@ export function WardenReportsPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label htmlFor="repScope" className="block text-sm font-medium text-slate-700 mb-1">
-              Status filter
+              Status
             </label>
             <select id="repScope" className="input-field" value={scope} onChange={(e) => setScope(e.target.value)}>
               <option value="all">All records</option>
-              <option value="pending">Pending approval</option>
+              <option value="pending">Pending</option>
               <option value="approved">Approved</option>
               <option value="rejected">Rejected</option>
-              <option value="active">Active outpasses</option>
-              <option value="outside">Students outside</option>
-              <option value="overdue">Overdue students</option>
-              <option value="emergency">Emergency requests</option>
+              <option value="active">Active</option>
+              <option value="outside">Outside</option>
+              <option value="overdue">Overdue</option>
+              <option value="emergency">Emergency</option>
             </select>
           </div>
           <div>
@@ -95,13 +87,13 @@ export function WardenReportsPage() {
           </div>
           <div>
             <label htmlFor="repFrom" className="block text-sm font-medium text-slate-700 mb-1">
-              From date <span className="text-surface-muted font-normal">(optional)</span>
+              From date
             </label>
             <input id="repFrom" type="date" className="input-field" value={from} onChange={(e) => setFrom(e.target.value)} />
           </div>
           <div>
             <label htmlFor="repTo" className="block text-sm font-medium text-slate-700 mb-1">
-              To date <span className="text-surface-muted font-normal">(optional)</span>
+              To date
             </label>
             <input id="repTo" type="date" className="input-field" value={to} onChange={(e) => setTo(e.target.value)} />
           </div>
@@ -113,7 +105,7 @@ export function WardenReportsPage() {
           ) : (
             <Download className="h-4 w-4" />
           )}
-          <span>{downloading ? 'Generating CSV...' : 'Download CSV Report'}</span>
+          <span>{downloading ? 'Exporting...' : 'Export CSV'}</span>
         </button>
       </div>
     </AppShell>
