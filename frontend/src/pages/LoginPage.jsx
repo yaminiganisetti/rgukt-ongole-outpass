@@ -463,7 +463,7 @@ export function LoginPage() {
                       <input
                         id="staffEmail"
                         type="email"
-                        placeholder="name@rguktong.ac.in"
+                        placeholder="you@example.com"
                         className="input-field pl-10 py-2"
                         {...staffRegisterForm.register('email')}
                       />
