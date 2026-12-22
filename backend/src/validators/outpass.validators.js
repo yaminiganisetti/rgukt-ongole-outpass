@@ -30,6 +30,13 @@ const phoneSchema = z
   .trim()
   .regex(/^\+?[0-9]{10,15}$/, 'Enter a valid 10 to 15 digit contact number');
 
+const MAX_ID_CARD_DATA_URL_LENGTH = 1_200_000; // ~900 KB binary image after base64 encoding
+const idCardImageSchema = z
+  .string()
+  .trim()
+  .max(MAX_ID_CARD_DATA_URL_LENGTH, 'ID card image is too large (max ~900 KB after compression)')
+  .regex(/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/, 'Upload a valid JPG, PNG, or WebP image');
+
 const createOutpassSchema = z
   .object({
     category: z.enum(OUTPASS_CATEGORIES, {
@@ -51,6 +58,8 @@ const createOutpassSchema = z
       .string()
       .datetime({ offset: true, message: 'Provide a valid expected return date and time' }),
     emergencyContact: phoneSchema,
+    idCardFrontUrl: idCardImageSchema.optional().nullable(),
+    idCardBackUrl: idCardImageSchema.optional().nullable(),
     remarks: z.string().trim().max(500, 'Remarks must not exceed 500 characters').optional().nullable(),
   })
   .superRefine((data, ctx) => {

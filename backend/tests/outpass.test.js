@@ -418,13 +418,45 @@ describe('CampusPass Phase 2 - Student Outpass APIs', () => {
         departureAt: futureISO(24),
         expectedReturnAt: futureISO(72),
         emergencyContact: '9876543210',
+        idCardFrontUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+        idCardBackUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
         remarks: 'Leaving by afternoon bus',
       });
 
     assert.equal(res.status, 201);
     assert.equal(res.body.data.status, 'WARDEN_PENDING');
+    assert.equal(res.body.data.hasIdCard, true);
+    assert.equal(res.body.data.idCardFrontUrl, undefined); // stripped from create/list summary
     assert.equal(res.body.data.timeline.length, 6);
     assert.match(res.body.data.requestCode, /^CP-\d{4}-/);
+
+    // Detail endpoint includes ID card photos for owning student
+    const detailRes = await request(app)
+      .get(`/api/outpasses/${res.body.data.id}`)
+      .set('Authorization', `Bearer ${token}`);
+    assert.equal(detailRes.status, 200);
+    assert.equal(detailRes.body.data.idCardFrontUrl, 'data:image/jpeg;base64,/9j/4AAQSkZJRg==');
+    assert.equal(detailRes.body.data.idCardBackUrl, 'data:image/jpeg;base64,/9j/4AAQSkZJRg==');
+
+    // Invalid ID card data URL rejected
+    const badImg = await request(app)
+      .post('/api/outpasses')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        category: 'OVERNIGHT_PASS',
+        reason: 'Testing invalid ID card payload rejection',
+        destination: 'Ongole Town',
+        departureAt: futureISO(96),
+        expectedReturnAt: futureISO(120),
+        emergencyContact: '9876543210',
+        idCardFrontUrl: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+      });
+    assert.equal(badImg.status, 400);
+
+    // Check audit log never stores raw base64 ID card payload
+    const submitAudit = prisma._state.auditLogs.find((a) => a.action === 'OUTPASS_SUBMITTED');
+    assert.equal(submitAudit.newValues.hasIdCardFront, true);
+    assert.equal(submitAudit.newValues.idCardFrontUrl, undefined);
 
     // Check notifications created for student & warden
     const studentNotifs = [...prisma._state.notifications.values()].filter((n) => n.userId === s1UserId);

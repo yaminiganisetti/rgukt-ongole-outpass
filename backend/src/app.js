@@ -77,7 +77,7 @@ function createApp({ prisma }) {
       allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
     })
   );
-  app.use(express.json({ limit: '2mb' }));
+  app.use(express.json({ limit: '5mb' }));
   app.use(express.urlencoded({ extended: false, limit: '1mb' }));
   app.use(cookieParser());
 

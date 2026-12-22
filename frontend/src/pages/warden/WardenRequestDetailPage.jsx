@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, PhoneCall, QrCode, ShieldAlert, XCircle } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
 import { OutpassTimeline } from '../../components/outpass/OutpassTimeline';
+import { IdCardPreviewGrid } from '../../components/outpass/IdCardPreviewGrid';
 import { Alert, Badge, Spinner } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
 import { formatCategoryLabel, formatDateTimeIST, getStatusMeta } from '../../lib/format';
@@ -213,23 +214,41 @@ export function WardenRequestDetailPage() {
                 )}
 
                 {/* Step 1: Call Parent & Confirm */}
-                <div className="rounded-xl border border-brand-200 bg-brand-50/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-wide text-brand-800">
-                      Step 1: Call Parent to Verify
-                    </p>
-                    <p className="text-base font-bold text-slate-900 mt-0.5 tabular-nums">
-                      {data.emergencyContact || 'Not provided'}
-                    </p>
+                <div className="rounded-xl border border-brand-200 bg-brand-50/60 p-4 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-wide text-brand-800">
+                        Step 1: Verify ID Card &amp; Call Parent
+                      </p>
+                      <p className="text-base font-bold text-slate-900 mt-0.5 tabular-nums">
+                        {data.emergencyContact || 'Not provided'}
+                      </p>
+                      <p className="text-[11px] text-surface-muted mt-0.5">
+                        Cross-check the parent phone number printed on the ID card back before calling.
+                      </p>
+                    </div>
+                    {data.emergencyContact && (
+                      <a
+                        href={`tel:${data.emergencyContact}`}
+                        className="btn-primary py-2 px-4 text-xs shrink-0"
+                      >
+                        <PhoneCall className="h-4 w-4" />
+                        <span>Call Parent</span>
+                      </a>
+                    )}
                   </div>
-                  {data.emergencyContact && (
-                    <a
-                      href={`tel:${data.emergencyContact}`}
-                      className="btn-primary py-2 px-4 text-xs shrink-0"
-                    >
-                      <PhoneCall className="h-4 w-4" />
-                      <span>Call Parent</span>
-                    </a>
+
+                  {data.idCardFrontUrl || data.idCardBackUrl ? (
+                    <IdCardPreviewGrid
+                      frontUrl={data.idCardFrontUrl}
+                      backUrl={data.idCardBackUrl}
+                      title="Uploaded College ID Card"
+                      subtitle="Tap either side to zoom in and verify the student & parent phone number."
+                    />
+                  ) : (
+                    <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                      No College ID card photos attached to this request.
+                    </p>
                   )}
                 </div>
 

@@ -369,6 +369,8 @@ model OutpassRequest {
   departureAt        DateTime        @map("departure_at") @db.Timestamptz(3)
   expectedReturnAt   DateTime        @map("expected_return_at") @db.Timestamptz(3)
   emergencyContact   String          @map("emergency_contact") @db.VarChar(20)
+  idCardFrontUrl     String?         @map("id_card_front_url")
+  idCardBackUrl      String?         @map("id_card_back_url")
   remarks            String?
   status             OutpassStatus   @default(DRAFT)
   isEmergency        Boolean         @default(false) @map("is_emergency")

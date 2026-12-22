@@ -195,13 +195,17 @@ function createWardenService(prisma, auditService, notificationService) {
     ]);
 
     return {
-      items: items.map((item) => ({
-        ...stripSensitivePass(item),
-        canDecide: item.status === 'WARDEN_PENDING',
-        canEmergencyOverride:
-          (item.isEmergency || item.status === 'PARENT_TIMEOUT') &&
-          ['PARENT_PENDING', 'PARENT_TIMEOUT'].includes(item.status),
-      })),
+      items: items.map((item) => {
+        const { idCardFrontUrl, idCardBackUrl, ...rest } = stripSensitivePass(item);
+        return {
+          ...rest,
+          hasIdCard: Boolean(idCardFrontUrl && idCardBackUrl),
+          canDecide: item.status === 'WARDEN_PENDING',
+          canEmergencyOverride:
+            (item.isEmergency || item.status === 'PARENT_TIMEOUT') &&
+            ['PARENT_PENDING', 'PARENT_TIMEOUT'].includes(item.status),
+        };
+      }),
       pagination: {
         page,
         limit,

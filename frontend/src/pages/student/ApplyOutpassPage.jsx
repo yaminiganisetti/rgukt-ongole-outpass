@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { AlertTriangle, CalendarClock, MapPin, Send, UserCheck } from 'lucide-react';
+import { AlertTriangle, CalendarClock, IdCard, MapPin, Send, Trash2, Upload, UserCheck } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
 import { Alert, Badge, Spinner } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
+import { compressIdCardImage, estimateDataUrlKB } from '../../lib/imageUtils';
 import {
   OUTPASS_CATEGORY_OPTIONS,
   applyOutpassSchema,
@@ -26,6 +27,10 @@ export function ApplyOutpassPage() {
   const [student, setStudent] = useState(null);
   const [loadingProfile, setLoadingProfile] = useState(true);
   const [serverError, setServerError] = useState('');
+  const [idCardFront, setIdCardFront] = useState('');
+  const [idCardBack, setIdCardBack] = useState('');
+  const [idCardError, setIdCardError] = useState('');
+  const [compressingSide, setCompressingSide] = useState(null);
 
   const today = getTodayIST();
   const {
@@ -79,8 +84,29 @@ export function ApplyOutpassPage() {
     };
   }, [setValue]);
 
+  async function handleIdCardUpload(side, file) {
+    if (!file) return;
+    setIdCardError('');
+    setCompressingSide(side);
+    try {
+      const dataUrl = await compressIdCardImage(file);
+      if (side === 'front') setIdCardFront(dataUrl);
+      else setIdCardBack(dataUrl);
+    } catch (err) {
+      setIdCardError(err?.message || 'Unable to process image.');
+    } finally {
+      setCompressingSide(null);
+    }
+  }
+
   async function onSubmit(values) {
     setServerError('');
+    setIdCardError('');
+    if (!idCardFront || !idCardBack) {
+      setIdCardError('Please upload both Front and Back photos of your College ID card.');
+      return;
+    }
+
     const departureAt = combineLocalDateTimeToISO(values.departureDate, values.departureTime);
     const expectedReturnAt = combineLocalDateTimeToISO(values.returnDate, values.returnTime);
 
@@ -92,6 +118,8 @@ export function ApplyOutpassPage() {
         departureAt,
         expectedReturnAt,
         emergencyContact: values.emergencyContact,
+        idCardFrontUrl: idCardFront,
+        idCardBackUrl: idCardBack,
         remarks: values.remarks || undefined,
       });
       const created = res.data?.data;
@@ -321,6 +349,80 @@ export function ApplyOutpassPage() {
                 {errors.reason && (
                   <p className="mt-1 text-xs text-red-700">{errors.reason.message}</p>
                 )}
+              </div>
+
+              {/* College ID Card Front & Back Upload */}
+              <div className="rounded-xl border border-brand-200 bg-brand-50/40 p-4 space-y-3">
+                <div className="flex items-start gap-2">
+                  <IdCard className="h-4 w-4 text-brand-700 mt-0.5 shrink-0" />
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">
+                      College ID Card (Front &amp; Back) <span className="text-brand-700">*</span>
+                    </p>
+                    <p className="text-xs text-surface-muted">
+                      Upload clear photos of both sides. The warden verifies the parent phone number printed on your ID card before calling.
+                    </p>
+                  </div>
+                </div>
+
+                {idCardError && <Alert tone="error">{idCardError}</Alert>}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {[
+                    { side: 'front', label: 'Front Side', hint: 'Photo & Student ID', value: idCardFront, clear: () => setIdCardFront('') },
+                    { side: 'back', label: 'Back Side', hint: 'Parent phone number', value: idCardBack, clear: () => setIdCardBack('') },
+                  ].map((item) => (
+                    <div
+                      key={item.side}
+                      className="rounded-lg border border-dashed border-brand-300 bg-white p-3 flex flex-col justify-between gap-2"
+                    >
+                      {item.value ? (
+                        <>
+                          <div className="aspect-[16/10] w-full overflow-hidden rounded-md bg-slate-100">
+                            <img
+                              src={item.value}
+                              alt={`ID card ${item.label}`}
+                              className="h-full w-full object-contain"
+                            />
+                          </div>
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-semibold text-slate-800">
+                              {item.label} <span className="font-normal text-surface-muted">({estimateDataUrlKB(item.value)} KB)</span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={item.clear}
+                              className="inline-flex items-center gap-1 font-medium text-red-700 hover:underline"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Remove
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <label className="flex flex-col items-center justify-center py-5 px-2 text-center cursor-pointer hover:bg-brand-50/40 rounded-md transition-colors">
+                          {compressingSide === item.side ? (
+                            <Spinner size="sm" />
+                          ) : (
+                            <Upload className="h-5 w-5 text-brand-700 mb-1.5" />
+                          )}
+                          <span className="text-xs font-semibold text-slate-800">Upload {item.label}</span>
+                          <span className="text-[11px] text-surface-muted mt-0.5">{item.hint}</span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            className="sr-only"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              handleIdCardUpload(item.side, file);
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
 
               {/* Additional Remarks */}

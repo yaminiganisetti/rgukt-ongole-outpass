@@ -49,13 +49,18 @@ function getISTDateString(date) {
   }).format(date);
 }
 
-function formatOutpassSummary(req) {
+function formatOutpassSummary(req, { includeIdCards = false } = {}) {
   if (!req) return null;
-  const { deletedAt: _del, ...safe } = req;
+  const { deletedAt: _del, idCardFrontUrl, idCardBackUrl, ...safe } = req;
   if (safe.digitalPass) {
     // Never expose qrTokenHash in API responses
     const { qrTokenHash: _hash, ...safePass } = safe.digitalPass;
     safe.digitalPass = safePass;
+  }
+  safe.hasIdCard = Boolean(idCardFrontUrl && idCardBackUrl);
+  if (includeIdCards) {
+    safe.idCardFrontUrl = idCardFrontUrl || null;
+    safe.idCardBackUrl = idCardBackUrl || null;
   }
   return safe;
 }
@@ -225,6 +230,8 @@ function createOutpassService(prisma, auditService, notificationService) {
           departureAt,
           expectedReturnAt,
           emergencyContact: payload.emergencyContact,
+          idCardFrontUrl: payload.idCardFrontUrl || null,
+          idCardBackUrl: payload.idCardBackUrl || null,
           remarks: payload.remarks || null,
           status: initialStatus,
           isEmergency,
@@ -285,6 +292,8 @@ function createOutpassService(prisma, auditService, notificationService) {
           departureAt: departureAt.toISOString(),
           expectedReturnAt: expectedReturnAt.toISOString(),
           status: initialStatus,
+          hasIdCardFront: Boolean(payload.idCardFrontUrl),
+          hasIdCardBack: Boolean(payload.idCardBackUrl),
         },
         req,
         tx,
@@ -456,7 +465,10 @@ function createOutpassService(prisma, auditService, notificationService) {
     }
 
     const { guardianLinks: _gl, ...safeStudent } = record.student;
-    const formatted = formatOutpassSummary({ ...record, student: safeStudent });
+    const formatted = formatOutpassSummary(
+      { ...record, student: safeStudent },
+      { includeIdCards: true }
+    );
 
     return {
       ...formatted,

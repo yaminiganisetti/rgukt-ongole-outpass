@@ -6,6 +6,7 @@ import { ArrowLeft, CalendarPlus, QrCode, XCircle } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
 import { OutpassTimeline } from '../../components/outpass/OutpassTimeline';
 import { DigitalPassQrCard } from '../../components/outpass/DigitalPassQrCard';
+import { IdCardPreviewGrid } from '../../components/outpass/IdCardPreviewGrid';
 import { Alert, Badge, Spinner } from '../../components/ui/Primitives';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { api, extractApiError } from '../../lib/api';
@@ -191,6 +192,17 @@ export function OutpassDetailPage() {
                   </div>
                 )}
               </dl>
+
+              {(data.idCardFrontUrl || data.idCardBackUrl) && (
+                <div className="mt-5 pt-5 border-t border-surface-border">
+                  <IdCardPreviewGrid
+                    frontUrl={data.idCardFrontUrl}
+                    backUrl={data.idCardBackUrl}
+                    title="Uploaded College ID Card"
+                    subtitle="Click either image to zoom in."
+                  />
+                </div>
+              )}
             </section>
 
             {/* Digital Pass Summary */}
