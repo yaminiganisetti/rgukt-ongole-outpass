@@ -50,10 +50,7 @@ export function ResetPasswordPage() {
         </div>
 
         <div className="card-panel border-t-[4px] border-t-brand-700 p-7 sm:p-8 shadow-elevated">
-          <h1 className="text-xl font-bold text-slate-900">Set a new password</h1>
-          <p className="mt-1 text-sm text-surface-muted">
-            Choose a strong password with uppercase, lowercase, numeric, and special characters.
-          </p>
+          <h1 className="text-xl font-bold text-slate-900">Set new password</h1>
 
           {!token && (
             <Alert tone="warning" className="mt-5">

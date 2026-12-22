@@ -3,7 +3,9 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
+  ArrowLeft,
   Building2,
+  CheckCircle2,
   Eye,
   EyeOff,
   FileCheck2,
@@ -36,25 +38,22 @@ const PRIMARY_ROLE_TABS = [
     key: 'STUDENT',
     label: 'Student',
     icon: GraduationCap,
-    title: 'Student Portal',
-    subtitle: 'All batches · studentid@rguktong.ac.in',
+    title: 'Student Login',
     placeholder: 'O220001 or o220001@rguktong.ac.in',
   },
   {
     key: 'WARDEN',
     label: 'Warden',
     icon: ShieldCheck,
-    title: 'Warden Portal',
-    subtitle: 'Sign in with email or phone number',
-    placeholder: 'warden@college.edu or 10-digit phone',
+    title: 'Warden Login',
+    placeholder: 'Email or 10-digit phone',
   },
   {
     key: 'SECURITY',
     label: 'Security',
     icon: ScanLine,
-    title: 'Security Gate',
-    subtitle: 'Sign in with email or phone number',
-    placeholder: 'security@college.edu or 10-digit phone',
+    title: 'Security Login',
+    placeholder: 'Email or 10-digit phone',
   },
 ];
 
@@ -62,9 +61,8 @@ const ADMIN_ROLE_TAB = {
   key: 'ADMIN',
   label: 'Admin',
   icon: Settings,
-  title: 'Admin Portal',
-  subtitle: 'Sign in with email or phone number',
-  placeholder: 'admin@college.edu or 10-digit phone',
+  title: 'Admin Login',
+  placeholder: 'Email or 10-digit phone',
 };
 
 const ALL_ROLE_TABS = [...PRIMARY_ROLE_TABS, ADMIN_ROLE_TAB];
@@ -211,64 +209,50 @@ export function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-white">
+    <div className="min-h-screen flex flex-col lg:flex-row bg-surface-bg">
       {/* Left Institutional Maroon Panel */}
-      <div className="hidden lg:flex lg:w-[44%] bg-gradient-to-b from-brand-800 via-brand-700 to-brand-900 text-white px-12 py-11 flex-col justify-between">
-        <div>
-          <div className="flex items-center gap-3.5">
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-white p-1 shadow-sm overflow-hidden">
-              <img
-                src="/rgukt-logo.jpg"
-                alt="RGUKT Ongole Logo"
-                className="h-full w-full object-contain rounded-lg"
-              />
-            </div>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-100 leading-tight">
-                Rajiv Gandhi University of Knowledge Technologies
-              </p>
-              <p className="text-lg font-extrabold tracking-tight text-white">
-                RGUKT ONGOLE
-              </p>
-            </div>
+      <div className="hidden lg:flex lg:w-[40%] bg-gradient-to-b from-brand-800 via-brand-700 to-brand-900 text-white px-12 py-12 flex-col justify-between">
+        <div className="flex items-center gap-3.5">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white p-1 shadow-sm overflow-hidden">
+            <img
+              src="/rgukt-logo.jpg"
+              alt="RGUKT Ongole Logo"
+              className="h-full w-full object-contain rounded-lg"
+            />
           </div>
-
-          <div className="mt-10 inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-4 py-1.5 text-[11px] font-semibold uppercase tracking-widest text-white">
-            <ShieldCheck className="h-3.5 w-3.5 text-brand-100" />
-            <span>Smart Outpass System</span>
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-wider text-brand-100 leading-tight">
+              RGUKT Ongole
+            </p>
+            <p className="text-sm font-bold tracking-tight text-white">
+              Rajiv Gandhi University
+            </p>
           </div>
+        </div>
 
-          <h1 className="mt-6 text-[2.35rem] font-extrabold tracking-tight leading-[1.12] text-white">
-            Digital Permission. Secure Campus. Smarter RGUKT.
+        <div className="max-w-sm">
+          <h1 className="text-4xl font-extrabold tracking-tight leading-tight text-white">
+            CampusPass
           </h1>
-
-          <p className="mt-5 text-[15px] text-brand-100 leading-relaxed max-w-md">
-            Paperless hostel outpasses with warden approvals, separate OUT &amp; IN QR verification,
-            and live gate tracking.
+          <p className="mt-3 text-base text-brand-100/90 leading-relaxed">
+            Digital hostel outpass portal for students, wardens, and gate security.
           </p>
         </div>
 
-        <div className="pt-8 border-t border-white/15 grid grid-cols-3 gap-3">
-          <div className="rounded-xl border border-white/15 bg-white/10 p-3.5">
-            <p className="text-sm font-bold text-white">Dual QR</p>
-            <p className="mt-1 text-[11px] leading-snug text-brand-100">OUT &amp; IN passes</p>
-          </div>
-          <div className="rounded-xl border border-white/15 bg-white/10 p-3.5">
-            <p className="text-sm font-bold text-white">3 Portals</p>
-            <p className="mt-1 text-[11px] leading-snug text-brand-100">Student, Warden, Gate</p>
-          </div>
-          <div className="rounded-xl border border-white/15 bg-white/10 p-3.5">
-            <p className="text-sm font-bold text-white">Audit Log</p>
-            <p className="mt-1 text-[11px] leading-snug text-brand-100">Verified timestamps</p>
-          </div>
+        <div className="pt-6 border-t border-white/15 flex items-center gap-6 text-xs font-medium text-brand-100">
+          <span>Apply Online</span>
+          <span className="h-1 w-1 rounded-full bg-white/40" aria-hidden="true" />
+          <span>Warden Approval</span>
+          <span className="h-1 w-1 rounded-full bg-white/40" aria-hidden="true" />
+          <span>QR Gate Pass</span>
         </div>
       </div>
 
-      {/* Right Auth Card Panel */}
-      <div className="flex-1 flex flex-col justify-center items-center px-5 py-8 sm:p-10 bg-white overflow-y-auto">
-        <div className={`w-full transition-all ${isRegisterMode ? 'max-w-[540px]' : 'max-w-[440px]'}`}>
+      {/* Right Auth Panel */}
+      <div className="flex-1 flex flex-col justify-center items-center px-5 py-8 sm:p-10 bg-surface-bg overflow-y-auto">
+        <div className={`w-full transition-all ${isRegisterMode ? 'max-w-[520px]' : 'max-w-[400px]'}`}>
           <div className="lg:hidden mb-6 flex items-center justify-center gap-2.5">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200 overflow-hidden">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white p-1 shadow-sm ring-1 ring-surface-border overflow-hidden">
               <img
                 src="/rgukt-logo.jpg"
                 alt="RGUKT Ongole Logo"
@@ -283,45 +267,60 @@ export function LoginPage() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-6 sm:p-8 shadow-elevated">
-            <div className="mb-5">
-              <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-                {isRegisterMode ? 'Create Student Account' : activeTab.title}
-              </h2>
-              <p className="mt-0.5 text-xs text-surface-muted">
-                {isRegisterMode
-                  ? 'Register with your RGUKT Student ID (all batches)'
-                  : activeTab.subtitle}
-              </p>
-            </div>
+          <div className="rounded-2xl border border-surface-border bg-white p-6 sm:p-8 shadow-elevated">
+            {isRegisterMode ? (
+              <div className="mb-5">
+                <button
+                  type="button"
+                  onClick={() => switchMode('login')}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-surface-muted hover:text-brand-700 mb-3"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Back to sign in</span>
+                </button>
+                <h2 className="text-xl font-bold text-slate-900 tracking-tight">
+                  Create Account
+                </h2>
+              </div>
+            ) : (
+              <>
+                <div className="mb-5 text-center">
+                  <h2 className="text-xl font-bold text-slate-900 tracking-tight">
+                    {activeTab.title}
+                  </h2>
+                </div>
 
-            {/* 3-Role Primary Selector */}
-            <div
-              role="tablist"
-              aria-label="Campus role selector"
-              className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1 mb-5"
-            >
-              {PRIMARY_ROLE_TABS.map(({ key, label, icon: Icon }) => {
-                const isActive = key === selectedRole;
-                return (
-                  <button
-                    key={key}
-                    role="tab"
-                    type="button"
-                    aria-selected={isActive}
-                    onClick={() => switchRole(key)}
-                    className={`flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 text-xs font-semibold transition-colors ${
-                      isActive
-                        ? 'bg-brand-700 text-white shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                    }`}
+                {/* Role Selector */}
+                {selectedRole !== 'ADMIN' && (
+                  <div
+                    role="tablist"
+                    aria-label="Campus role selector"
+                    className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 mb-6"
                   >
-                    <Icon className="h-4 w-4 shrink-0" strokeWidth={1.9} />
-                    <span>{label}</span>
-                  </button>
-                );
-              })}
-            </div>
+                    {PRIMARY_ROLE_TABS.map(({ key, label, icon: Icon }) => {
+                      const isActive = key === selectedRole;
+                      return (
+                        <button
+                          key={key}
+                          role="tab"
+                          type="button"
+                          aria-selected={isActive}
+                          onClick={() => switchRole(key)}
+                          className={`flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 text-xs font-semibold transition-all ${
+                            isActive
+                              ? 'bg-brand-700 text-white shadow-sm'
+                              : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                          }`}
+                        >
+                          <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                          <span>{label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
 
             {serverError && (
               <Alert tone="error" className="mb-4">
@@ -484,12 +483,12 @@ export function LoginPage() {
                   </div>
                 </div>
 
-                {/* Verification Documents: ID Card Front & Back (+ Undertaking Letter if Female) */}
-                <div className="rounded-xl border border-brand-200 bg-brand-50/40 p-3.5 space-y-2.5">
+                {/* Documents: ID Card Front & Back (+ Undertaking Letter if Female) */}
+                <div className="rounded-xl border border-surface-border bg-surface-bg/70 p-3.5 space-y-2.5">
                   <div className="flex items-center gap-2">
                     <IdCard className="h-4 w-4 text-brand-700 shrink-0" />
-                    <p className="text-xs font-semibold text-slate-900">
-                      College ID Card (Front &amp; Back){selectedGender === 'FEMALE' ? ' + Undertaking Letter' : ''} <span className="text-brand-700">*</span>
+                    <p className="text-xs font-semibold text-slate-800">
+                      College ID Card{selectedGender === 'FEMALE' ? ' & Undertaking' : ''} <span className="text-brand-700">*</span>
                     </p>
                   </div>
 
@@ -507,7 +506,9 @@ export function LoginPage() {
                       return (
                         <div
                           key={doc.key}
-                          className="rounded-lg border border-dashed border-brand-300 bg-white p-2 flex flex-col justify-between gap-1.5"
+                          className={`rounded-lg border border-dashed bg-white p-2 flex flex-col justify-between gap-1.5 transition-colors ${
+                            doc.value ? 'border-emerald-300' : 'border-slate-300 hover:border-brand-400'
+                          }`}
                         >
                           {doc.value ? (
                             <>
@@ -515,27 +516,28 @@ export function LoginPage() {
                                 <img src={doc.value} alt={doc.label} className="h-full w-full object-contain" />
                               </div>
                               <div className="flex items-center justify-between text-[10px]">
-                                <span className="font-semibold text-slate-700">
+                                <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                                  <CheckCircle2 className="h-3 w-3 shrink-0" />
                                   {doc.label} ({estimateDataUrlKB(doc.value)}KB)
                                 </span>
                                 <button
                                   type="button"
                                   onClick={doc.clear}
-                                  className="inline-flex items-center gap-0.5 text-red-700 hover:underline font-medium"
+                                  className="text-slate-400 hover:text-red-700"
+                                  aria-label={`Remove ${doc.label}`}
                                 >
-                                  <Trash2 className="h-3 w-3" />
+                                  <Trash2 className="h-3.5 w-3.5" />
                                 </button>
                               </div>
                             </>
                           ) : (
-                            <label className="flex flex-col items-center justify-center py-3 px-1 text-center cursor-pointer hover:bg-brand-50/40 rounded transition-colors">
+                            <label className="flex flex-col items-center justify-center py-3 px-1 text-center cursor-pointer rounded transition-colors hover:bg-brand-50/40">
                               {compressingDoc === doc.key ? (
                                 <Spinner size="sm" />
                               ) : (
-                                <Icon className="h-4 w-4 text-brand-700 mb-1" />
+                                <Icon className="h-4 w-4 text-slate-500 mb-1" />
                               )}
-                              <span className="text-[11px] font-semibold text-slate-800">{doc.label}</span>
-                              <span className="text-[10px] text-surface-muted">Upload photo</span>
+                              <span className="text-[11px] font-semibold text-slate-700">{doc.label}</span>
                               <input
                                 type="file"
                                 accept="image/jpeg,image/png,image/webp"
@@ -619,7 +621,7 @@ export function LoginPage() {
                       <span>Creating account...</span>
                     </>
                   ) : (
-                    'Create Student Account'
+                    'Create account'
                   )}
                 </button>
               </form>
@@ -627,7 +629,7 @@ export function LoginPage() {
               <form onSubmit={loginForm.handleSubmit(onLoginSubmit)} className="space-y-4" noValidate>
                 <div>
                   <label htmlFor="identifier" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    {isStudentTab ? 'Student ID or RGUKT Email' : 'Email or Phone number'}
+                    {isStudentTab ? 'Student ID or Email' : 'Email or Phone'}
                   </label>
                   <div className="relative">
                     {isStudentTab ? (
@@ -697,33 +699,46 @@ export function LoginPage() {
                       <span>Signing in...</span>
                     </>
                   ) : (
-                    `Sign in as ${activeTab.label}`
+                    'Sign in'
                   )}
                 </button>
               </form>
             )}
 
-            <div className="mt-5 pt-4 border-t border-surface-border flex items-center justify-between gap-2 text-xs text-surface-muted">
-              {isStudentTab ? (
-                <button
-                  type="button"
-                  onClick={() => switchMode(isRegisterMode ? 'login' : 'register')}
-                  className="font-semibold text-brand-700 hover:underline"
-                >
-                  {isRegisterMode ? 'Already have an account? Sign in' : 'Create account'}
-                </button>
-              ) : (
-                <span>RGUKT Ongole</span>
-              )}
+            {!isRegisterMode && (
+              <div className="mt-6 pt-4 border-t border-surface-border flex items-center justify-between gap-2 text-xs">
+                {selectedRole === 'ADMIN' ? (
+                  <button
+                    type="button"
+                    onClick={() => switchRole('STUDENT')}
+                    className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <span>Back to login</span>
+                  </button>
+                ) : isStudentTab ? (
+                  <button
+                    type="button"
+                    onClick={() => switchMode('register')}
+                    className="font-semibold text-brand-700 hover:underline"
+                  >
+                    Create account
+                  </button>
+                ) : (
+                  <span />
+                )}
 
-              <button
-                type="button"
-                onClick={() => switchRole(selectedRole === 'ADMIN' ? 'STUDENT' : 'ADMIN')}
-                className="font-semibold text-slate-600 hover:text-brand-700 hover:underline"
-              >
-                {selectedRole === 'ADMIN' ? 'Portal login' : 'Admin sign in'}
-              </button>
-            </div>
+                {selectedRole !== 'ADMIN' && (
+                  <button
+                    type="button"
+                    onClick={() => switchRole('ADMIN')}
+                    className="font-medium text-surface-muted hover:text-brand-700 hover:underline"
+                  >
+                    Admin
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>

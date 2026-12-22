@@ -97,15 +97,15 @@ export function ForgotPasswordPage() {
             {step === 'email'
               ? 'Forgot password'
               : step === 'otp'
-                ? 'Verify OTP & reset password'
+                ? 'Reset password'
                 : 'Password updated'}
           </h1>
-          <p className="mt-1 text-sm text-surface-muted">
+          <p className="mt-1 text-xs text-surface-muted">
             {step === 'email'
-              ? 'Enter your registered email address to receive a 6-digit OTP.'
+              ? 'Enter your registered email for a 6-digit OTP.'
               : step === 'otp'
-                ? `Enter the 6-digit OTP for ${targetEmail} and choose a new password.`
-                : 'Your password has been updated securely.'}
+                ? `Code sent to ${targetEmail}`
+                : 'You can now sign in with your new password.'}
           </p>
 
           {serverError && (
