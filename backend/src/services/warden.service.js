@@ -243,6 +243,8 @@ function createWardenService(prisma, auditService, notificationService) {
             idCardFrontUrl: true,
             idCardBackUrl: true,
             undertakingLetterUrl: true,
+            extractedIdPhones: true,
+            extractedUndertakingPhones: true,
             isOutsideCampus: true,
             user: { select: { id: true, fullName: true, email: true, phone: true } },
             hostelBlock: { select: { id: true, code: true, name: true, curfewTime: true } },
@@ -330,6 +332,72 @@ function createWardenService(prisma, auditService, notificationService) {
         (safe.isEmergency || safe.status === 'PARENT_TIMEOUT') &&
         ['PARENT_PENDING', 'PARENT_TIMEOUT'].includes(safe.status),
     };
+  }
+
+  async function saveExtractedPhones({ userId, outpassId, extractedIdPhones, extractedUndertakingPhones, req }) {
+    const { assignedBlockIds } = await getWardenScope(userId);
+    const record = await prisma.outpassRequest.findUnique({
+      where: { id: outpassId },
+      include: { student: { select: { id: true, hostelBlockId: true, extractedIdPhones: true, extractedUndertakingPhones: true } } },
+    });
+    if (!record || record.deletedAt) {
+      throw new AppError(404, 'OUTPASS_NOT_FOUND', 'Outpass request not found');
+    }
+    assertHostelAccess(assignedBlockIds, record.hostelBlockId || record.student.hostelBlockId);
+
+    const normalize = (arr) => {
+      const seen = new Set();
+      const out = [];
+      for (const raw of arr || []) {
+        const digits = String(raw || '').replace(/\D/g, '');
+        const clean =
+          digits.length > 10 && digits.startsWith('91')
+            ? digits.slice(-10)
+            : digits.length === 11 && digits.startsWith('0')
+              ? digits.slice(1)
+              : digits;
+        if (/^\d{10,15}$/.test(clean) && !seen.has(clean)) {
+          seen.add(clean);
+          out.push(clean);
+          if (out.length >= 20) break;
+        }
+      }
+      return out;
+    };
+
+    const nextIdPhones = extractedIdPhones !== undefined ? normalize(extractedIdPhones) : record.student.extractedIdPhones || [];
+    const nextUndPhones =
+      extractedUndertakingPhones !== undefined
+        ? normalize(extractedUndertakingPhones)
+        : record.student.extractedUndertakingPhones || [];
+
+    const updated = await prisma.student.update({
+      where: { id: record.studentId },
+      data: {
+        extractedIdPhones: nextIdPhones,
+        extractedUndertakingPhones: nextUndPhones,
+      },
+      select: {
+        id: true,
+        extractedIdPhones: true,
+        extractedUndertakingPhones: true,
+      },
+    });
+
+    await auditService.log({
+      actorUserId: userId,
+      actorRole: 'WARDEN',
+      action: 'STUDENT_PHONES_EXTRACTED',
+      entityType: 'STUDENT',
+      entityId: record.studentId,
+      newValues: {
+        idPhonesCount: nextIdPhones.length,
+        undertakingPhonesCount: nextUndPhones.length,
+      },
+      req,
+    });
+
+    return updated;
   }
 
   async function decideRequest({ userId, outpassId, decision, remarks, isEmergencyOverride = false, req }) {
@@ -848,6 +916,7 @@ function createWardenService(prisma, auditService, notificationService) {
     updateDutyStatus,
     listRequests,
     getRequestById,
+    saveExtractedPhones,
     decideRequest,
     decideExtension,
     exportReportCsv,

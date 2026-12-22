@@ -70,6 +70,8 @@ const registerStudentSchema = z
     idCardFrontUrl: documentImageSchema.optional().or(z.literal('')),
     idCardBackUrl: documentImageSchema.optional().or(z.literal('')),
     undertakingLetterUrl: documentImageSchema.optional().or(z.literal('')),
+    extractedIdPhones: z.array(z.string().trim().regex(PHONE_REGEX, 'Invalid phone number')).max(20).optional(),
+    extractedUndertakingPhones: z.array(z.string().trim().regex(PHONE_REGEX, 'Invalid phone number')).max(20).optional(),
   })
   .superRefine((data, ctx) => {
     if (data.gender === 'FEMALE' && !data.undertakingLetterUrl) {

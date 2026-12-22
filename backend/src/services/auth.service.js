@@ -37,6 +37,26 @@ function sanitizeUser(user) {
   };
 }
 
+function normalizePhoneArray(list) {
+  const seen = new Set();
+  const out = [];
+  for (const item of Array.isArray(list) ? list : []) {
+    const digits = String(item || '').replace(/\D/g, '');
+    const normalized =
+      digits.length > 10 && digits.startsWith('91')
+        ? digits.slice(-10)
+        : digits.length === 11 && digits.startsWith('0')
+          ? digits.slice(1)
+          : digits;
+    if (/^\d{10,15}$/.test(normalized) && !seen.has(normalized)) {
+      seen.add(normalized);
+      out.push(normalized);
+      if (out.length >= 20) break;
+    }
+  }
+  return out;
+}
+
 function createAuthService(prisma, auditService) {
   async function loadUserProfile(userId) {
     const user = await prisma.user.findUnique({
@@ -62,6 +82,8 @@ function createAuthService(prisma, auditService) {
             academicYear: true,
             batch: true,
             emergencyContact: true,
+            extractedIdPhones: true,
+            extractedUndertakingPhones: true,
             isOutsideCampus: true,
             hostelBlock: { select: { id: true, code: true, name: true, curfewTime: true } },
             hostelRoom: { select: { id: true, roomNumber: true, floorNumber: true } },
@@ -759,7 +781,13 @@ function createAuthService(prisma, auditService) {
     }
 
     const now = new Date();
-    const emergencyContact = payload.emergencyContact?.trim() || null;
+    const extractedIdPhones = normalizePhoneArray(payload.extractedIdPhones);
+    const extractedUndertakingPhones = normalizePhoneArray(payload.extractedUndertakingPhones);
+    const emergencyContact =
+      payload.emergencyContact?.trim() ||
+      extractedIdPhones[0] ||
+      extractedUndertakingPhones[0] ||
+      null;
     const gender = payload.gender || null;
     const idCardFrontUrl = payload.idCardFrontUrl || null;
     const idCardBackUrl = payload.idCardBackUrl || null;
@@ -802,6 +830,8 @@ function createAuthService(prisma, auditService) {
             idCardFrontUrl,
             idCardBackUrl,
             undertakingLetterUrl,
+            extractedIdPhones,
+            extractedUndertakingPhones,
             isOutsideCampus: false,
           },
         },
@@ -837,6 +867,8 @@ function createAuthService(prisma, auditService) {
             batch: true,
             gender: true,
             emergencyContact: true,
+            extractedIdPhones: true,
+            extractedUndertakingPhones: true,
             isOutsideCampus: true,
             hostelBlock: { select: { id: true, code: true, name: true, curfewTime: true } },
             hostelRoom: { select: { id: true, roomNumber: true, floorNumber: true } },
@@ -876,6 +908,8 @@ function createAuthService(prisma, auditService) {
           hasIdCardFront: Boolean(idCardFrontUrl),
           hasIdCardBack: Boolean(idCardBackUrl),
           hasUndertakingLetter: Boolean(undertakingLetterUrl),
+          extractedIdPhonesCount: extractedIdPhones.length,
+          extractedUndertakingPhonesCount: extractedUndertakingPhones.length,
         },
         req,
       })

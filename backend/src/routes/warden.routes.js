@@ -7,6 +7,7 @@ const {
   wardenExtensionDecisionSchema,
   wardenReportQuerySchema,
   wardenDutyUpdateSchema,
+  wardenSavePhonesSchema,
 } = require('../validators/warden.validators');
 
 function createWardenRouter({ controller, wardenController, authenticate, requireRoles }) {
@@ -18,6 +19,12 @@ function createWardenRouter({ controller, wardenController, authenticate, requir
     router.patch('/duty', validate(wardenDutyUpdateSchema), wardenController.updateDutyStatus);
     router.get('/requests', validate(wardenRequestsQuerySchema, 'query'), wardenController.listRequests);
     router.get('/requests/:id', validate(uuidParamSchema, 'params'), wardenController.getRequestById);
+    router.post(
+      '/requests/:id/extracted-phones',
+      validate(uuidParamSchema, 'params'),
+      validate(wardenSavePhonesSchema),
+      wardenController.saveExtractedPhones
+    );
     router.post(
       '/requests/:id/decision',
       validate(uuidParamSchema, 'params'),

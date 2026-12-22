@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, PhoneCall, QrCode, ShieldAlert, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, PhoneCall, QrCode, ScanSearch, ShieldAlert, XCircle } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
 import { OutpassTimeline } from '../../components/outpass/OutpassTimeline';
 import { IdCardPreviewGrid } from '../../components/outpass/IdCardPreviewGrid';
 import { Alert, Badge, Spinner } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
+import { extractPhonesFromImage, formatPhoneDisplay, normalizePhoneList } from '../../lib/phoneOcr';
 import { formatCategoryLabel, formatDateTimeIST, getStatusMeta } from '../../lib/format';
 
 export function WardenRequestDetailPage() {
@@ -18,6 +19,8 @@ export function WardenRequestDetailPage() {
   const [parentCallConfirmed, setParentCallConfirmed] = useState(false);
   const [decisionError, setDecisionError] = useState('');
   const [submitting, setSubmitting] = useState(null);
+  const [extractingPhones, setExtractingPhones] = useState(false);
+  const [extractMsg, setExtractMsg] = useState('');
 
   const loadDetail = useCallback(async () => {
     setLoading(true);
@@ -102,6 +105,82 @@ export function WardenRequestDetailPage() {
       setDecisionError(extractApiError(err, 'Unable to update extension request.'));
     }
   }
+
+  async function handleExtractPhonesFromDocs() {
+    if (!data) return;
+    const frontUrl = data.student?.idCardFrontUrl || data.idCardFrontUrl;
+    const backUrl = data.student?.idCardBackUrl || data.idCardBackUrl;
+    const undertakingUrl = data.student?.undertakingLetterUrl;
+    if (!frontUrl && !backUrl && !undertakingUrl) return;
+
+    setExtractingPhones(true);
+    setExtractMsg('');
+    setDecisionError('');
+    try {
+      const idNums = [];
+      if (frontUrl) idNums.push(...(await extractPhonesFromImage(frontUrl)));
+      if (backUrl) idNums.push(...(await extractPhonesFromImage(backUrl)));
+      const undNums = undertakingUrl ? await extractPhonesFromImage(undertakingUrl) : [];
+
+      const extractedIdPhones = normalizePhoneList(idNums);
+      const extractedUndertakingPhones = normalizePhoneList(undNums);
+
+      if (extractedIdPhones.length === 0 && extractedUndertakingPhones.length === 0) {
+        setExtractMsg('No clear phone numbers detected.');
+        return;
+      }
+
+      await api.post(`/warden/requests/${id}/extracted-phones`, {
+        extractedIdPhones,
+        extractedUndertakingPhones,
+      });
+
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              student: {
+                ...(prev.student || {}),
+                extractedIdPhones,
+                extractedUndertakingPhones,
+              },
+            }
+          : prev
+      );
+      setExtractMsg(`Found ${extractedIdPhones.length + extractedUndertakingPhones.length} number(s).`);
+    } catch (err) {
+      setDecisionError(extractApiError(err, 'Unable to scan documents.'));
+    } finally {
+      setExtractingPhones(false);
+    }
+  }
+
+  const contactEntries = (() => {
+    if (!data) return [];
+    const byNum = new Map();
+    const add = (raw, source) => {
+      const clean = normalizePhoneList([raw])[0] || String(raw || '').replace(/\D/g, '');
+      if (!clean || clean.length < 10) return;
+      const existing = byNum.get(clean);
+      if (existing) {
+        if (!existing.sources.includes(source)) existing.sources.push(source);
+      } else {
+        byNum.set(clean, { phone: clean, sources: [source] });
+      }
+    };
+    if (data.emergencyContact) add(data.emergencyContact, 'Parent');
+    for (const n of data.student?.extractedIdPhones || []) add(n, 'ID Card');
+    for (const n of data.student?.extractedUndertakingPhones || []) add(n, 'Undertaking');
+    return [...byNum.values()];
+  })();
+
+  const hasDocImages = Boolean(
+    data?.student?.idCardFrontUrl ||
+      data?.student?.idCardBackUrl ||
+      data?.student?.undertakingLetterUrl ||
+      data?.idCardFrontUrl ||
+      data?.idCardBackUrl
+  );
 
   const meta = getStatusMeta(data?.status);
 
@@ -194,6 +273,60 @@ export function WardenRequestDetailPage() {
               </dl>
             </section>
 
+            {/* Standalone Call Contacts card for already-decided requests */}
+            {!(data.canDecide || data.canEmergencyOverride) && (contactEntries.length > 0 || hasDocImages) && (
+              <section className="card-panel p-6 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-base font-semibold text-slate-900">Call Contacts</h3>
+                  {hasDocImages && (
+                    <button
+                      type="button"
+                      disabled={extractingPhones}
+                      onClick={handleExtractPhonesFromDocs}
+                      className="btn-secondary py-1 px-2.5 text-xs"
+                    >
+                      {extractingPhones ? <Spinner size="sm" /> : <ScanSearch className="h-3.5 w-3.5" />}
+                      <span>{extractingPhones ? 'Scanning...' : 'Scan Docs'}</span>
+                    </button>
+                  )}
+                </div>
+                {extractMsg && <p className="text-xs font-medium text-brand-800">{extractMsg}</p>}
+                {contactEntries.length > 0 && (
+                  <ul className="space-y-2">
+                    {contactEntries.map((entry) => (
+                      <li
+                        key={entry.phone}
+                        className="flex items-center justify-between gap-3 rounded-lg border border-surface-border bg-surface-bg/60 px-3.5 py-2.5"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-slate-900 tabular-nums">
+                            {formatPhoneDisplay(entry.phone)}
+                          </p>
+                          <div className="flex flex-wrap gap-1 mt-0.5">
+                            {entry.sources.map((src) => (
+                              <Badge
+                                key={src}
+                                tone={src === 'Undertaking' ? 'warning' : src === 'ID Card' ? 'success' : 'info'}
+                              >
+                                {src}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+                        <a
+                          href={`tel:+91${entry.phone.slice(-10)}`}
+                          className="btn-primary py-1.5 px-3.5 text-xs shrink-0"
+                        >
+                          <PhoneCall className="h-3.5 w-3.5" />
+                          <span>Call</span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
+
             {/* Approval / Emergency Override Controls */}
             {(data.canDecide || data.canEmergencyOverride) && (
               <section className="card-panel p-6 space-y-4">
@@ -212,33 +345,70 @@ export function WardenRequestDetailPage() {
                   </Alert>
                 )}
 
-                {/* Parent Verification */}
-                <div className="rounded-xl border border-brand-200 bg-brand-50/60 p-4 space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <p className="text-xs font-bold uppercase tracking-wide text-brand-800">
-                        Parent Verification
-                      </p>
-                      <p className="text-base font-bold text-slate-900 mt-0.5 tabular-nums">
-                        {data.emergencyContact || '—'}
-                      </p>
-                    </div>
-                    {data.emergencyContact && (
-                      <a
-                        href={`tel:${data.emergencyContact}`}
-                        className="btn-primary py-2 px-4 text-xs shrink-0"
+                {/* Parent Verification & Extracted Call List */}
+                <div className="rounded-xl border border-brand-200 bg-brand-50/50 p-4 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold uppercase tracking-wide text-brand-800">
+                      Call Contacts
+                    </p>
+                    {hasDocImages && (
+                      <button
+                        type="button"
+                        disabled={extractingPhones}
+                        onClick={handleExtractPhonesFromDocs}
+                        className="btn-secondary py-1 px-2.5 text-xs"
                       >
-                        <PhoneCall className="h-4 w-4" />
-                        <span>Call Parent</span>
-                      </a>
+                        {extractingPhones ? (
+                          <Spinner size="sm" />
+                        ) : (
+                          <ScanSearch className="h-3.5 w-3.5" />
+                        )}
+                        <span>{extractingPhones ? 'Scanning...' : 'Scan Docs'}</span>
+                      </button>
                     )}
                   </div>
 
-                  {data.student?.idCardFrontUrl ||
-                  data.student?.idCardBackUrl ||
-                  data.student?.undertakingLetterUrl ||
-                  data.idCardFrontUrl ||
-                  data.idCardBackUrl ? (
+                  {extractMsg && (
+                    <p className="text-xs font-medium text-brand-800">{extractMsg}</p>
+                  )}
+
+                  {contactEntries.length > 0 ? (
+                    <ul className="space-y-2">
+                      {contactEntries.map((entry) => (
+                        <li
+                          key={entry.phone}
+                          className="flex items-center justify-between gap-3 rounded-lg border border-surface-border bg-white px-3.5 py-2.5"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-slate-900 tabular-nums">
+                              {formatPhoneDisplay(entry.phone)}
+                            </p>
+                            <div className="flex flex-wrap gap-1 mt-0.5">
+                              {entry.sources.map((src) => (
+                                <Badge
+                                  key={src}
+                                  tone={src === 'Undertaking' ? 'warning' : src === 'ID Card' ? 'success' : 'info'}
+                                >
+                                  {src}
+                                </Badge>
+                              ))}
+                            </div>
+                          </div>
+                          <a
+                            href={`tel:+91${entry.phone.slice(-10)}`}
+                            className="btn-primary py-1.5 px-3.5 text-xs shrink-0"
+                          >
+                            <PhoneCall className="h-3.5 w-3.5" />
+                            <span>Call</span>
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-xs text-surface-muted">No phone numbers found.</p>
+                  )}
+
+                  {hasDocImages ? (
                     <IdCardPreviewGrid
                       frontUrl={data.student?.idCardFrontUrl || data.idCardFrontUrl}
                       backUrl={data.student?.idCardBackUrl || data.idCardBackUrl}

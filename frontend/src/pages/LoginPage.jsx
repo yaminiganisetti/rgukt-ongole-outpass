@@ -14,16 +14,19 @@ import {
   Lock,
   Mail,
   Phone,
+  Plus,
   ScanLine,
   Settings,
   ShieldCheck,
   Trash2,
   Upload,
   User,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api, extractApiError } from '../lib/api';
 import { compressIdCardImage, estimateDataUrlKB } from '../lib/imageUtils';
+import { extractPhonesFromImage, formatPhoneDisplay, normalizePhoneList } from '../lib/phoneOcr';
 import {
   ACADEMIC_YEAR_OPTIONS,
   loginSchema,
@@ -81,6 +84,11 @@ export function LoginPage() {
   const [idCardFront, setIdCardFront] = useState('');
   const [idCardBack, setIdCardBack] = useState('');
   const [undertakingLetter, setUndertakingLetter] = useState('');
+  const [idFrontPhones, setIdFrontPhones] = useState([]);
+  const [idBackPhones, setIdBackPhones] = useState([]);
+  const [undertakingPhones, setUndertakingPhones] = useState([]);
+  const [scanningDoc, setScanningDoc] = useState(null);
+  const [manualPhoneInput, setManualPhoneInput] = useState('');
   const [docError, setDocError] = useState('');
   const [compressingDoc, setCompressingDoc] = useState(null);
 
@@ -150,11 +158,39 @@ export function LoginPage() {
       if (field === 'front') setIdCardFront(dataUrl);
       else if (field === 'back') setIdCardBack(dataUrl);
       else setUndertakingLetter(dataUrl);
+      setCompressingDoc(null);
+
+      // Extract phone numbers client-side from original high-res photo (non-blocking)
+      setScanningDoc(field);
+      try {
+        const extracted = await extractPhonesFromImage(file);
+        if (field === 'front') {
+          setIdFrontPhones(extracted);
+        } else if (field === 'back') {
+          setIdBackPhones(extracted);
+        } else {
+          setUndertakingPhones(extracted);
+        }
+        const currentParent = registerForm.getValues('emergencyContact')?.trim();
+        if (!currentParent && extracted.length > 0 && (field === 'back' || field === 'front' || field === 'undertaking')) {
+          registerForm.setValue('emergencyContact', extracted[0], { shouldValidate: true });
+        }
+      } catch {
+        // OCR failure should never block account creation
+      } finally {
+        setScanningDoc((prev) => (prev === field ? null : prev));
+      }
     } catch (err) {
       setDocError(err?.message || 'Unable to process image.');
-    } finally {
       setCompressingDoc(null);
     }
+  }
+
+  function addManualUndertakingPhone() {
+    const cleaned = normalizePhoneList([manualPhoneInput]);
+    if (!cleaned.length) return;
+    setUndertakingPhones((prev) => normalizePhoneList([...prev, ...cleaned]));
+    setManualPhoneInput('');
   }
 
   async function onLoginSubmit(values) {
@@ -188,6 +224,8 @@ export function LoginPage() {
       return;
     }
     try {
+      const extractedIdPhones = normalizePhoneList([...idFrontPhones, ...idBackPhones]);
+      const extractedUndertakingPhones = normalizePhoneList(undertakingPhones);
       const user = await registerStudent({
         fullName: values.fullName,
         rollNumber: values.rollNumber.trim().toUpperCase(),
@@ -196,10 +234,12 @@ export function LoginPage() {
         gender: values.gender,
         hostelBlockId: values.hostelBlockId || undefined,
         roomNumber: values.roomNumber?.trim().toUpperCase() || undefined,
-        emergencyContact: values.emergencyContact?.trim() || undefined,
+        emergencyContact: values.emergencyContact?.trim() || extractedIdPhones[0] || extractedUndertakingPhones[0] || undefined,
         idCardFrontUrl: idCardFront,
         idCardBackUrl: idCardBack,
         undertakingLetterUrl: values.gender === 'FEMALE' ? undertakingLetter : undefined,
+        extractedIdPhones,
+        extractedUndertakingPhones,
         password: values.password,
       });
       navigate(getRoleHomePath(user.role), { replace: true });
@@ -496,10 +536,39 @@ export function LoginPage() {
 
                   <div className={`grid grid-cols-1 gap-2.5 ${selectedGender === 'FEMALE' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
                     {[
-                      { key: 'front', label: 'ID Front', value: idCardFront, icon: Upload, clear: () => setIdCardFront('') },
-                      { key: 'back', label: 'ID Back', value: idCardBack, icon: Upload, clear: () => setIdCardBack('') },
+                      {
+                        key: 'front',
+                        label: 'ID Front',
+                        value: idCardFront,
+                        icon: Upload,
+                        clear: () => {
+                          setIdCardFront('');
+                          setIdFrontPhones([]);
+                        },
+                      },
+                      {
+                        key: 'back',
+                        label: 'ID Back',
+                        value: idCardBack,
+                        icon: Upload,
+                        clear: () => {
+                          setIdCardBack('');
+                          setIdBackPhones([]);
+                        },
+                      },
                       ...(selectedGender === 'FEMALE'
-                        ? [{ key: 'undertaking', label: 'Undertaking', value: undertakingLetter, icon: FileCheck2, clear: () => setUndertakingLetter('') }]
+                        ? [
+                            {
+                              key: 'undertaking',
+                              label: 'Undertaking',
+                              value: undertakingLetter,
+                              icon: FileCheck2,
+                              clear: () => {
+                                setUndertakingLetter('');
+                                setUndertakingPhones([]);
+                              },
+                            },
+                          ]
                         : []),
                     ].map((doc) => {
                       const Icon = doc.icon;
@@ -554,6 +623,110 @@ export function LoginPage() {
                       );
                     })}
                   </div>
+
+                  {/* Extracted Phone Numbers Preview */}
+                  {(scanningDoc ||
+                    idFrontPhones.length > 0 ||
+                    idBackPhones.length > 0 ||
+                    undertakingPhones.length > 0 ||
+                    (selectedGender === 'FEMALE' && undertakingLetter)) && (
+                    <div className="pt-2 border-t border-surface-border space-y-2">
+                      {scanningDoc && (
+                        <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-brand-700">
+                          <Spinner size="sm" />
+                          <span>
+                            Extracting numbers from{' '}
+                            {scanningDoc === 'front'
+                              ? 'ID Front'
+                              : scanningDoc === 'back'
+                                ? 'ID Back'
+                                : 'Undertaking'}
+                            ...
+                          </span>
+                        </div>
+                      )}
+
+                      {normalizePhoneList([...idFrontPhones, ...idBackPhones]).length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] font-semibold uppercase text-surface-muted mr-0.5">
+                            ID:
+                          </span>
+                          {normalizePhoneList([...idFrontPhones, ...idBackPhones]).map((num) => (
+                            <span
+                              key={`id-${num}`}
+                              className="inline-flex items-center gap-1 rounded-full bg-white border border-emerald-200 px-2 py-0.5 text-[11px] font-medium text-emerald-800"
+                            >
+                              <Phone className="h-3 w-3" />
+                              {formatPhoneDisplay(num)}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIdFrontPhones((prev) => prev.filter((p) => p !== num));
+                                  setIdBackPhones((prev) => prev.filter((p) => p !== num));
+                                }}
+                                aria-label={`Remove ${num}`}
+                                className="text-slate-400 hover:text-red-700"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {(undertakingPhones.length > 0 || (selectedGender === 'FEMALE' && undertakingLetter)) && (
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] font-semibold uppercase text-surface-muted mr-0.5">
+                              Undertaking:
+                            </span>
+                            {undertakingPhones.map((num) => (
+                              <span
+                                key={`und-${num}`}
+                                className="inline-flex items-center gap-1 rounded-full bg-white border border-brand-200 px-2 py-0.5 text-[11px] font-medium text-brand-800"
+                              >
+                                <Phone className="h-3 w-3" />
+                                {formatPhoneDisplay(num)}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setUndertakingPhones((prev) => prev.filter((p) => p !== num))
+                                  }
+                                  aria-label={`Remove ${num}`}
+                                  className="text-slate-400 hover:text-red-700"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="tel"
+                              value={manualPhoneInput}
+                              onChange={(e) => setManualPhoneInput(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  addManualUndertakingPhone();
+                                }
+                              }}
+                              placeholder="Add missed number"
+                              className="input-field py-1 px-2.5 text-[11px] max-w-[160px]"
+                            />
+                            <button
+                              type="button"
+                              onClick={addManualUndertakingPhone}
+                              className="inline-flex items-center gap-1 rounded-lg border border-surface-border bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                            >
+                              <Plus className="h-3 w-3" />
+                              Add
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

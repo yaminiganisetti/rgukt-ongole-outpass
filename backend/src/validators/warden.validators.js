@@ -66,10 +66,16 @@ const wardenDutyUpdateSchema = z.object({
   note: z.string().trim().max(200, 'Duty note must not exceed 200 characters').optional().nullable(),
 });
 
+const wardenSavePhonesSchema = z.object({
+  extractedIdPhones: z.array(z.string().trim().regex(/^\+?[0-9]{10,15}$/)).max(20).optional(),
+  extractedUndertakingPhones: z.array(z.string().trim().regex(/^\+?[0-9]{10,15}$/)).max(20).optional(),
+});
+
 module.exports = {
   wardenRequestsQuerySchema,
   wardenDecisionSchema,
   wardenExtensionDecisionSchema,
   wardenReportQuerySchema,
   wardenDutyUpdateSchema,
+  wardenSavePhonesSchema,
 };

@@ -55,6 +55,21 @@ function createWardenController(wardenService) {
       }
     },
 
+    async saveExtractedPhones(req, res, next) {
+      try {
+        const data = await wardenService.saveExtractedPhones({
+          userId: req.auth.userId,
+          outpassId: req.params.id,
+          extractedIdPhones: req.body.extractedIdPhones,
+          extractedUndertakingPhones: req.body.extractedUndertakingPhones,
+          req,
+        });
+        return sendSuccess(res, data, 'Phone numbers saved');
+      } catch (err) {
+        return next(err);
+      }
+    },
+
     async decideRequest(req, res, next) {
       try {
         const data = await wardenService.decideRequest({

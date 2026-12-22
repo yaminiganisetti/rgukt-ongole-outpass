@@ -66,6 +66,8 @@ function createDashboardService(prisma) {
         idCardFrontUrl: student.idCardFrontUrl || null,
         idCardBackUrl: student.idCardBackUrl || null,
         undertakingLetterUrl: student.undertakingLetterUrl || null,
+        extractedIdPhones: student.extractedIdPhones || [],
+        extractedUndertakingPhones: student.extractedUndertakingPhones || [],
         isOutsideCampus: student.isOutsideCampus,
         fullName: student.user.fullName,
         email: student.user.email,
