@@ -153,13 +153,13 @@ export function SecurityScannerPage() {
       const name = err?.name || '';
       const msg = String(err?.message || err || '');
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || /permission/i.test(msg)) {
-        setErrorMsg('Camera permission denied. Allow camera access in your browser settings and try again.');
+        setErrorMsg('Camera permission denied. Allow access in browser settings.');
       } else if (name === 'NotFoundError' || /no camera|not found/i.test(msg)) {
-        setErrorMsg('No camera found on this device. Paste the gate token manually below.');
+        setErrorMsg('No camera found. Paste the token below.');
       } else if (name === 'NotReadableError' || /in use/i.test(msg)) {
-        setErrorMsg('Camera is already in use by another app or tab.');
+        setErrorMsg('Camera is in use by another app or tab.');
       } else {
-        setErrorMsg('Unable to start camera scanner. Allow camera permission or paste the gate token manually.');
+        setErrorMsg('Unable to open camera. Paste the token below.');
       }
       setCameraActive(false);
     } finally {
@@ -220,8 +220,8 @@ export function SecurityScannerPage() {
       setVerified(res.data?.data || null);
       setResultMsg(
         movementType === 'EXIT'
-          ? `EXIT recorded at ${res.data?.data?.gate?.name || 'gate'}. Student marked OUTSIDE CAMPUS.`
-          : `ENTRY recorded at ${res.data?.data?.gate?.name || 'gate'}. Outpass COMPLETED.`
+          ? `EXIT recorded (${res.data?.data?.gate?.name || 'gate'}).`
+          : `ENTRY recorded (${res.data?.data?.gate?.name || 'gate'}).`
       );
     } catch (err) {
       if (err?.message === 'Network Error' || !err?.response) {
@@ -247,35 +247,25 @@ export function SecurityScannerPage() {
   const outpassMeta = getStatusMeta(verified?.outpass?.status);
 
   return (
-    <AppShell
-      title="Gate QR Scanner"
-      subtitle="Verify student identity and record authoritative EXIT or ENTRY scans"
-    >
+    <AppShell title="QR Scanner">
       {(!isOnline || offlineError) && (
-        <Alert tone="error" title="OFFLINE — PASS NOT VERIFIED" className="mb-5">
-          <div className="flex items-start gap-2">
-            <WifiOff className="h-5 w-5 shrink-0 mt-0.5" />
-            <div>
-              <p>
-                Live backend verification is unavailable. <strong>Never allow passage solely based on a screenshot or offline display.</strong>
-              </p>
-              <p className="mt-1 text-xs">
-                Manual contingency procedure: Confirm student college ID card, record Roll Number, Pass Code, Gate, Time, and Officer Employee Code in the gate register, and reconcile with the hostel warden once connectivity resumes.
-              </p>
-            </div>
+        <Alert tone="error" className="mb-5">
+          <div className="flex items-center gap-2">
+            <WifiOff className="h-4 w-4 shrink-0" />
+            <span className="font-medium">Offline — passes cannot be verified without internet.</span>
           </div>
         </Alert>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Scanner & Manual Token Input */}
-        <section className="card-panel p-6 space-y-5">
+        <section className="card-panel p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-slate-900">Scan or enter gate pass</h2>
+            <h2 className="text-base font-semibold text-slate-900">Scan QR</h2>
             {cameraActive ? (
               <button type="button" onClick={stopCamera} className="btn-secondary py-1.5 px-3 text-xs text-red-700">
                 <CameraOff className="h-4 w-4" />
-                <span>Stop camera</span>
+                <span>Stop</span>
               </button>
             ) : (
               <button
@@ -289,7 +279,7 @@ export function SecurityScannerPage() {
                 ) : (
                   <Camera className="h-4 w-4" />
                 )}
-                <span>{cameraStarting ? 'Starting...' : 'Start camera'}</span>
+                <span>{cameraStarting ? 'Starting...' : 'Start Camera'}</span>
               </button>
             )}
           </div>
@@ -300,8 +290,7 @@ export function SecurityScannerPage() {
             {!cameraActive && !cameraStarting && (
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 text-surface-muted bg-slate-50 pointer-events-none">
                 <Camera className="h-8 w-8 mb-2 text-slate-400" />
-                <p className="text-sm font-medium text-slate-700">Camera inactive</p>
-                <p className="text-xs mt-1">Tap “Start camera” to scan a student QR pass.</p>
+                <p className="text-sm font-medium text-slate-600">Camera off</p>
               </div>
             )}
             {cameraStarting && (
@@ -317,10 +306,10 @@ export function SecurityScannerPage() {
               e.preventDefault();
               verifyToken(manualToken);
             }}
-            className="pt-3 border-t border-surface-border space-y-3"
+            className="pt-3 border-t border-surface-border space-y-2"
           >
-            <label htmlFor="manualToken" className="block text-xs font-semibold uppercase tracking-wide text-surface-muted">
-              Manual token fallback
+            <label htmlFor="manualToken" className="block text-xs font-medium text-surface-muted">
+              Manual token
             </label>
             <div className="flex gap-2">
               <input
@@ -328,7 +317,7 @@ export function SecurityScannerPage() {
                 type="text"
                 value={manualToken}
                 onChange={(e) => setManualToken(e.target.value)}
-                placeholder="Paste opaque cp1.... token"
+                placeholder="Paste token"
                 className="input-field font-mono text-xs"
               />
               <button type="submit" disabled={verifying || !manualToken.trim()} className="btn-primary py-2 px-4 shrink-0">
@@ -340,13 +329,13 @@ export function SecurityScannerPage() {
         </section>
 
         {/* Identity Verification & EXIT/ENTRY Controls */}
-        <section className="card-panel p-6 space-y-5">
+        <section className="card-panel p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-slate-900">Verification result</h2>
+            <h2 className="text-base font-semibold text-slate-900">Pass Details</h2>
             {(verified || errorMsg || resultMsg) && (
               <button type="button" onClick={resetScanner} className="btn-secondary py-1.5 px-3 text-xs">
                 <RotateCcw className="h-3.5 w-3.5" />
-                <span>Next scan</span>
+                <span>Reset</span>
               </button>
             )}
           </div>
@@ -366,9 +355,9 @@ export function SecurityScannerPage() {
               <Spinner size="lg" />
             </div>
           ) : verified ? (
-            <div className="space-y-5">
-              <div className="flex items-start gap-4 p-4 rounded-xl bg-slate-50 border border-surface-border">
-                <div className="h-16 w-16 rounded-full bg-brand-100 text-brand-800 flex items-center justify-center shrink-0 overflow-hidden">
+            <div className="space-y-4">
+              <div className="flex items-start gap-3.5 p-4 rounded-xl bg-surface-bg border border-surface-border">
+                <div className="h-14 w-14 rounded-full bg-brand-100 text-brand-800 flex items-center justify-center shrink-0 overflow-hidden">
                   {verified.student.photoUrl ? (
                     <img
                       src={verified.student.photoUrl}
@@ -376,34 +365,33 @@ export function SecurityScannerPage() {
                       className="h-full w-full object-cover"
                     />
                   ) : (
-                    <User className="h-8 w-8" />
+                    <User className="h-7 w-7" />
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-base font-bold text-slate-900">{verified.student.fullName}</h3>
                     <Badge tone={verified.qrType === 'IN' ? 'warning' : 'success'}>
-                      {verified.qrType === 'IN' ? 'IN QR (ENTRY)' : 'OUT QR (EXIT)'}
+                      {verified.qrType === 'IN' ? 'IN QR' : 'OUT QR'}
                     </Badge>
                     <Badge tone={verified.passStatus === 'ACTIVE' ? 'info' : 'danger'}>
-                      Pass {verified.passStatus}
+                      {verified.passStatus}
                     </Badge>
                   </div>
                   <p className="text-sm font-medium text-brand-800">{verified.student.rollNumber}</p>
                   <p className="text-xs text-surface-muted mt-0.5">
-                    {verified.student.hostelBlock || '—'} · Room {verified.student.roomNumber || '—'} ·{' '}
-                    {verified.student.departmentName}
+                    {verified.student.hostelBlock || '—'} · Room {verified.student.roomNumber || '—'}
                   </p>
                 </div>
               </div>
 
-              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+              <dl className="grid grid-cols-2 gap-3 text-sm">
                 <div>
                   <dt className="text-xs text-surface-muted">Pass Code</dt>
                   <dd className="font-mono font-semibold text-slate-900">{verified.passCode}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-surface-muted">Outpass Status</dt>
+                  <dt className="text-xs text-surface-muted">Status</dt>
                   <dd className="mt-0.5"><Badge tone={outpassMeta.tone}>{outpassMeta.label}</Badge></dd>
                 </div>
                 <div>
@@ -415,26 +403,22 @@ export function SecurityScannerPage() {
                   <dd className="font-medium text-slate-900">{formatCategoryLabel(verified.outpass.category)}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-surface-muted">Approved Departure (IST)</dt>
+                  <dt className="text-xs text-surface-muted">Departure</dt>
                   <dd className="font-medium text-slate-900">{formatDateTimeIST(verified.outpass.departureAt)}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-surface-muted">Approved Return (IST)</dt>
-                  <dd className="font-medium text-slate-900">{formatDateTimeIST(verified.outpass.expectedReturnAt)}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-surface-muted">Actual Exit (IST)</dt>
+                  <dt className="text-xs text-surface-muted">Exited</dt>
                   <dd className="font-medium text-slate-900">{formatDateTimeIST(verified.exitedAt)}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-surface-muted">Actual Return (IST)</dt>
+                  <dt className="text-xs text-surface-muted">Returned</dt>
                   <dd className="font-medium text-slate-900">{formatDateTimeIST(verified.enteredAt)}</dd>
                 </div>
               </dl>
 
               {(verified.isExpired || verified.isRevoked || verified.isUsed) && (
                 <Alert tone="error">
-                  This pass is <strong>{verified.isRevoked ? 'REVOKED' : verified.isUsed ? 'ALREADY USED' : 'EXPIRED'}</strong>. Do not permit exit.
+                  Pass is <strong>{verified.isRevoked ? 'REVOKED' : verified.isUsed ? 'USED' : 'EXPIRED'}</strong>.
                 </Alert>
               )}
 
@@ -451,7 +435,7 @@ export function SecurityScannerPage() {
                   className="btn-primary py-3 text-sm"
                 >
                   <LogOut className="h-4 w-4" />
-                  <span>{scanningAction === 'EXIT' ? 'Recording...' : 'Confirm EXIT (OUT QR)'}</span>
+                  <span>{scanningAction === 'EXIT' ? 'Recording...' : 'Confirm EXIT'}</span>
                 </button>
 
                 <button
@@ -466,17 +450,14 @@ export function SecurityScannerPage() {
                   className="btn-secondary py-3 text-sm border-brand-700 text-brand-800 hover:bg-brand-50"
                 >
                   <LogIn className="h-4 w-4" />
-                  <span>{scanningAction === 'ENTRY' ? 'Recording...' : 'Confirm ENTRY (IN QR)'}</span>
+                  <span>{scanningAction === 'ENTRY' ? 'Recording...' : 'Confirm ENTRY'}</span>
                 </button>
               </div>
             </div>
           ) : (
-            <div className="py-12 text-center text-surface-muted">
+            <div className="py-16 text-center text-surface-muted">
               <ShieldAlert className="h-8 w-8 mx-auto mb-2 text-slate-300" />
-              <p className="text-sm font-medium text-slate-700">No pass scanned yet</p>
-              <p className="text-xs mt-1">
-                Student identity and approved travel details will appear here after scanning.
-              </p>
+              <p className="text-sm font-medium text-slate-600">No pass scanned</p>
             </div>
           )}
         </section>

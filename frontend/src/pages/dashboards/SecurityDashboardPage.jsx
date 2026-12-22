@@ -32,20 +32,14 @@ export function SecurityDashboardPage() {
   }, []);
 
   const summary = data?.summary;
-  const officer = data?.officer;
 
   return (
     <AppShell
-      title="Security Gate Portal"
-      subtitle={
-        officer
-          ? `${officer.employeeCode} · ${officer.assignedGates.map((g) => g.name).join(', ') || 'Campus Gate'}`
-          : 'Gate verification and movement ledger'
-      }
+      title="Security Dashboard"
       actions={
         <Link to="/security/scan" className="btn-primary py-1.5 px-3 text-xs sm:text-sm">
           <QrCode className="h-4 w-4" />
-          <span>Open Scanner</span>
+          <span>Scan QR</span>
         </Link>
       }
     >
@@ -61,13 +55,13 @@ export function SecurityDashboardPage() {
         </div>
       ) : data ? (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-            <StatCard label="Active Passes" value={summary.activePasses} icon={QrCode} />
-            <StatCard label="Students Outside" value={summary.studentsOutside} icon={MapPin} />
-            <StatCard label="Today Exits" value={summary.todayExits} icon={LogOut} />
-            <StatCard label="Today Entries" value={summary.todayEntries} icon={LogIn} />
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+            <StatCard label="Active" value={summary.activePasses} icon={QrCode} />
+            <StatCard label="Outside" value={summary.studentsOutside} icon={MapPin} />
+            <StatCard label="Exits Today" value={summary.todayExits} icon={LogOut} />
+            <StatCard label="Entries Today" value={summary.todayEntries} icon={LogIn} />
             <StatCard
-              label="Rejected Scans"
+              label="Rejected"
               value={summary.failedScansToday}
               icon={ShieldAlert}
               tone={summary.failedScansToday > 0 ? 'danger' : 'neutral'}
@@ -75,41 +69,25 @@ export function SecurityDashboardPage() {
           </div>
 
           <section className="card-panel p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900">Recent gate movements</h2>
-                <p className="text-xs text-surface-muted">
-                  All verified exits, entries, and rejected scan attempts are immutably logged.
-                </p>
-              </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                {officer.assignedGates.map((g) => (
-                  <Badge key={g.id} tone="success">
-                    {g.code} · {g.name}
-                  </Badge>
-                ))}
-                <Link
-                  to="/security/movements"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:underline"
-                >
-                  <span>Full history</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              </div>
+            <div className="flex items-center justify-between gap-2 mb-4">
+              <h2 className="text-base font-semibold text-slate-900">Recent Movements</h2>
+              <Link
+                to="/security/movements"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:underline"
+              >
+                <span>View all</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
             </div>
 
             {data.recentMovements.length === 0 ? (
-              <EmptyState
-                icon={QrCode}
-                title="No gate scans recorded yet"
-                description="Verified EXIT and ENTRY scans recorded at assigned campus gates will appear here."
-              />
+              <EmptyState icon={QrCode} title="No scans yet" />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
                   <thead className="text-xs uppercase text-surface-muted border-b border-surface-border">
                     <tr>
-                      <th className="py-2.5 pr-4 font-medium">Time (IST)</th>
+                      <th className="py-2.5 pr-4 font-medium">Time</th>
                       <th className="py-2.5 pr-4 font-medium">Student</th>
                       <th className="py-2.5 pr-4 font-medium">Gate</th>
                       <th className="py-2.5 pr-4 font-medium">Type</th>
@@ -118,14 +96,19 @@ export function SecurityDashboardPage() {
                   </thead>
                   <tbody className="divide-y divide-surface-border">
                     {data.recentMovements.map((m) => (
-                      <tr key={m.id}>
+                      <tr key={m.id} className="hover:bg-slate-50/70">
                         <td className="py-3 pr-4 text-surface-muted whitespace-nowrap">
                           {formatDateTimeIST(m.scannedAt)}
                         </td>
-                        <td className="py-3 pr-4 text-slate-800 whitespace-nowrap">
-                          {m.student
-                            ? `${m.student.user.fullName} (${m.student.rollNumber})`
-                            : 'Unidentified token'}
+                        <td className="py-3 pr-4 whitespace-nowrap">
+                          {m.student ? (
+                            <>
+                              <span className="font-medium text-slate-900">{m.student.user.fullName}</span>
+                              <span className="text-xs text-surface-muted ml-1.5">{m.student.rollNumber}</span>
+                            </>
+                          ) : (
+                            <span className="text-surface-muted">Unknown</span>
+                          )}
                         </td>
                         <td className="py-3 pr-4 text-slate-700 whitespace-nowrap">
                           {m.gate?.code || '—'}

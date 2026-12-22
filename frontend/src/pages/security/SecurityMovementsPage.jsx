@@ -41,10 +41,7 @@ export function SecurityMovementsPage() {
   }, [loadList]);
 
   return (
-    <AppShell
-      title="Movement History"
-      subtitle="Immutable ledger of all campus gate EXIT, ENTRY, and rejected scan attempts"
-    >
+    <AppShell title="Movements">
       <div className="card-panel p-6">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-5">
           <div className="relative flex-1 max-w-sm">
@@ -53,7 +50,7 @@ export function SecurityMovementsPage() {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search student, roll no, rejection code..."
+              placeholder="Search name, ID, code..."
               className="input-field pl-10"
             />
           </div>
@@ -62,12 +59,12 @@ export function SecurityMovementsPage() {
             <select
               value={movementType}
               onChange={(e) => setMovementType(e.target.value)}
-              className="input-field sm:w-36"
-              aria-label="Filter by movement type"
+              className="input-field sm:w-32"
+              aria-label="Filter by type"
             >
               <option value="">All types</option>
-              <option value="EXIT">EXIT only</option>
-              <option value="ENTRY">ENTRY only</option>
+              <option value="EXIT">EXIT</option>
+              <option value="ENTRY">ENTRY</option>
             </select>
             <select
               value={isSuccess}
@@ -87,20 +84,16 @@ export function SecurityMovementsPage() {
         {loading ? (
           <div className="py-12 flex justify-center"><Spinner /></div>
         ) : items.length === 0 ? (
-          <EmptyState
-            icon={History}
-            title="No movement records found"
-            description="Verified gate scans and rejected attempts will appear here."
-          />
+          <EmptyState icon={History} title="No records" />
         ) : (
           <>
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left">
                 <thead className="text-xs uppercase text-surface-muted border-b border-surface-border">
                   <tr>
-                    <th className="py-2.5 pr-4 font-medium">Time (IST)</th>
+                    <th className="py-2.5 pr-4 font-medium">Time</th>
                     <th className="py-2.5 pr-4 font-medium">Student</th>
-                    <th className="py-2.5 pr-4 font-medium">Outpass</th>
+                    <th className="py-2.5 pr-4 font-medium">Ref</th>
                     <th className="py-2.5 pr-4 font-medium">Gate</th>
                     <th className="py-2.5 pr-4 font-medium">Type</th>
                     <th className="py-2.5 pr-4 font-medium">Result</th>

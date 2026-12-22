@@ -63,9 +63,9 @@ function getNavItems(role) {
   if (role === 'SECURITY') {
     return [
       { label: 'Dashboard', shortLabel: 'Home', to: '/security', icon: LayoutDashboard, end: true, mobile: true },
-      { label: 'QR Scanner', shortLabel: 'Scan', to: '/security/scan', icon: QrCode, mobile: true },
-      { label: 'Movement History', shortLabel: 'History', to: '/security/movements', icon: History, mobile: true },
-      { label: 'Account Security', shortLabel: 'Security', to: '/account/security', icon: Shield, mobile: true },
+      { label: 'Scanner', shortLabel: 'Scan', to: '/security/scan', icon: QrCode, mobile: true },
+      { label: 'Movements', shortLabel: 'History', to: '/security/movements', icon: History, mobile: true },
+      { label: 'Security', shortLabel: 'Security', to: '/account/security', icon: Shield, mobile: true },
     ];
   }
 
