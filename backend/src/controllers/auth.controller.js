@@ -90,6 +90,19 @@ function createAuthController(authService) {
         return next(err);
       }
     },
+    async updateMe(req, res, next) {
+      try {
+        const profile = await authService.updateMyProfile({
+          userId: req.auth.userId,
+          role: req.auth.role,
+          payload: req.body,
+          req,
+        });
+        return sendSuccess(res, { user: profile }, 'Profile updated successfully');
+      } catch (err) {
+        return next(err);
+      }
+    },
     async changePassword(req, res, next) {
       try {
         const result = await authService.changePassword({

@@ -106,6 +106,21 @@ const changePasswordSchema = z.object({
   newPassword: passwordPolicy,
 });
 
+const updateMyProfileSchema = z.object({
+  fullName: z.string().trim().min(2, 'Full name is required').max(150).optional(),
+  phone: z
+    .string()
+    .trim()
+    .refine(
+      (v) => v === '' || PHONE_REGEX.test(v.replace(/[\s\-()]/g, '')),
+      'Enter a valid 10-digit phone number'
+    )
+    .optional(),
+  designation: z.string().trim().min(2, 'Designation is required').max(120).optional(),
+  department: z.string().trim().max(120).optional(),
+  shiftInfo: z.string().trim().max(100).optional(),
+});
+
 const uuidParamSchema = z.object({ id: z.string().uuid('Invalid identifier format') });
 
 const updateUserStatusSchema = z.object({
@@ -132,6 +147,7 @@ module.exports = {
   forgotPasswordSchema,
   resetPasswordSchema,
   changePasswordSchema,
+  updateMyProfileSchema,
   uuidParamSchema,
   updateUserStatusSchema,
   adminUsersQuerySchema,

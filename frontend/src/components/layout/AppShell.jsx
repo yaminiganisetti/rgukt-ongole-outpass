@@ -56,6 +56,7 @@ function getNavItems(role) {
       { label: 'Emergency', shortLabel: 'Urgent', to: '/warden/emergency', icon: Siren, mobile: true },
       { label: 'Reports', shortLabel: 'Reports', to: '/warden/reports', icon: BarChart3, mobile: false },
       { label: 'Notifications', shortLabel: 'Alerts', to: '/warden/notifications', icon: Bell, mobile: false },
+      { label: 'Profile', shortLabel: 'Profile', to: '/warden/profile', icon: UserCircle, mobile: false },
       { label: 'Security', shortLabel: 'Security', to: '/account/security', icon: Shield, mobile: false },
     ];
   }
@@ -65,6 +66,7 @@ function getNavItems(role) {
       { label: 'Dashboard', shortLabel: 'Home', to: '/security', icon: LayoutDashboard, end: true, mobile: true },
       { label: 'Scanner', shortLabel: 'Scan', to: '/security/scan', icon: QrCode, mobile: true },
       { label: 'Movements', shortLabel: 'History', to: '/security/movements', icon: History, mobile: true },
+      { label: 'Profile', shortLabel: 'Profile', to: '/security/profile', icon: UserCircle, mobile: true },
       { label: 'Security', shortLabel: 'Security', to: '/account/security', icon: Shield, mobile: true },
     ];
   }

@@ -24,6 +24,7 @@ const WardenDashboardPage = lazy(() => import('./pages/dashboards/WardenDashboar
 const WardenRequestsPage = lazy(() => import('./pages/warden/WardenRequestsPage').then((m) => ({ default: m.WardenRequestsPage })));
 const WardenRequestDetailPage = lazy(() => import('./pages/warden/WardenRequestDetailPage').then((m) => ({ default: m.WardenRequestDetailPage })));
 const WardenReportsPage = lazy(() => import('./pages/warden/WardenReportsPage').then((m) => ({ default: m.WardenReportsPage })));
+const StaffProfilePage = lazy(() => import('./pages/StaffProfilePage').then((m) => ({ default: m.StaffProfilePage })));
 
 const SecurityDashboardPage = lazy(() => import('./pages/dashboards/SecurityDashboardPage').then((m) => ({ default: m.SecurityDashboardPage })));
 const SecurityScannerPage = lazy(() => import('./pages/security/SecurityScannerPage').then((m) => ({ default: m.SecurityScannerPage })));
@@ -79,11 +80,13 @@ export function App() {
             <Route path="/warden/requests/:id" element={<ProtectedRoute allowedRoles={['WARDEN']}><WardenRequestDetailPage /></ProtectedRoute>} />
             <Route path="/warden/reports" element={<ProtectedRoute allowedRoles={['WARDEN']}><WardenReportsPage /></ProtectedRoute>} />
             <Route path="/warden/notifications" element={<ProtectedRoute allowedRoles={['WARDEN']}><NotificationsPage /></ProtectedRoute>} />
+            <Route path="/warden/profile" element={<ProtectedRoute allowedRoles={['WARDEN']}><StaffProfilePage /></ProtectedRoute>} />
 
             {/* Security */}
             <Route path="/security" element={<ProtectedRoute allowedRoles={['SECURITY']}><SecurityDashboardPage /></ProtectedRoute>} />
             <Route path="/security/scan" element={<ProtectedRoute allowedRoles={['SECURITY']}><SecurityScannerPage /></ProtectedRoute>} />
             <Route path="/security/movements" element={<ProtectedRoute allowedRoles={['SECURITY']}><SecurityMovementsPage /></ProtectedRoute>} />
+            <Route path="/security/profile" element={<ProtectedRoute allowedRoles={['SECURITY']}><StaffProfilePage /></ProtectedRoute>} />
 
             {/* Admin */}
             <Route path="/admin" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminDashboardPage /></ProtectedRoute>} />

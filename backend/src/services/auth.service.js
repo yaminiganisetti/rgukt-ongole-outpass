@@ -918,8 +918,68 @@ function createAuthService(prisma, auditService) {
     return { accessToken, refreshToken, sessionId, user: profile };
   }
 
+  async function updateMyProfile({ userId, role, payload, req }) {
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.deletedAt || !user.isActive) {
+      throw new AppError(403, 'ACCOUNT_INACTIVE', 'Account is deactivated or unavailable');
+    }
+
+    const userUpdate = {};
+    if (payload.fullName !== undefined) {
+      userUpdate.fullName = payload.fullName.trim();
+    }
+    if (payload.phone !== undefined) {
+      const cleanPhone = payload.phone.replace(/[\s\-()]/g, '');
+      const nextPhone = cleanPhone === '' ? null : cleanPhone;
+      if (nextPhone && nextPhone !== user.phone) {
+        const existingPhone = await prisma.user.findUnique({
+          where: { phone: nextPhone },
+          select: { id: true },
+        });
+        if (existingPhone && existingPhone.id !== userId) {
+          throw new AppError(409, 'PHONE_EXISTS', 'This phone number is already linked to another account.');
+        }
+      }
+      userUpdate.phone = nextPhone;
+    }
+
+    const staffUpdate = {};
+    if (role === 'WARDEN' || role === 'SECURITY') {
+      if (payload.designation !== undefined) staffUpdate.designation = payload.designation.trim();
+      if (payload.department !== undefined) staffUpdate.department = payload.department.trim() || null;
+      if (payload.shiftInfo !== undefined) staffUpdate.shiftInfo = payload.shiftInfo.trim() || null;
+    }
+
+    if (Object.keys(userUpdate).length === 0 && Object.keys(staffUpdate).length === 0) {
+      throw new AppError(400, 'NO_CHANGES', 'No profile changes were provided.');
+    }
+
+    await prisma.$transaction(async (tx) => {
+      if (Object.keys(userUpdate).length > 0) {
+        await tx.user.update({ where: { id: userId }, data: userUpdate });
+      }
+      if (Object.keys(staffUpdate).length > 0 && tx.staff?.updateMany) {
+        await tx.staff.updateMany({ where: { userId }, data: staffUpdate });
+      }
+    });
+
+    await auditService.log({
+      actorUserId: userId,
+      actorRole: role,
+      action: 'AUTH_PROFILE_UPDATED',
+      entityType: 'USER',
+      entityId: userId,
+      oldValues: { fullName: user.fullName, phone: user.phone },
+      newValues: { ...userUpdate, ...staffUpdate },
+      req,
+    });
+
+    return loadUserProfile(userId);
+  }
+
   return {
     loadUserProfile,
+    updateMyProfile,
     listPublicHostels,
     registerStudent,
     login,
