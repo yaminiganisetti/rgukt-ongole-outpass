@@ -82,8 +82,19 @@ export const registerStudentSchema = z
   });
 
 export const forgotPasswordSchema = z.object({
-  email: z.string().trim().email('Enter a valid email address'),
+  email: z.string().trim().email('Enter a valid registered email address'),
 });
+
+export const resetPasswordOtpSchema = z
+  .object({
+    otp: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit OTP'),
+    newPassword: passwordPolicy,
+    confirmPassword: z.string().min(1, 'Please confirm your password'),
+  })
+  .refine((v) => v.newPassword === v.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'Passwords do not match',
+  });
 
 export const resetPasswordSchema = z
   .object({

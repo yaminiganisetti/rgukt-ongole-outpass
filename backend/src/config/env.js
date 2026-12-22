@@ -36,6 +36,8 @@ const envSchema = z.object({
   PASSWORD_RESET_TTL_MINUTES: z.coerce.number().int().min(5).max(120).default(30),
   FRONTEND_URL: z.string().default('http://localhost:5173'),
   EMAIL_PROVIDER: z.enum(['console', 'smtp', 'resend']).default('console'),
+  EMAIL_FROM: z.string().default('CampusPass <onboarding@resend.dev>'),
+  RESEND_API_KEY: z.string().optional(),
   TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
 });
 

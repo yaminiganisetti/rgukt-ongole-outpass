@@ -1,6 +1,8 @@
+const crypto = require('crypto');
 const { env } = require('../config/env');
 const logger = require('../config/logger');
 const { AppError } = require('../utils/errors');
+const { sendPasswordResetOtpEmail } = require('../utils/email');
 const {
   hashPassword,
   verifyPassword,
@@ -441,55 +443,119 @@ function createAuthService(prisma, auditService) {
   async function forgotPassword({ email, req }) {
     const normalizedEmail = email.trim().toLowerCase();
     const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
-    let resetTokenForTest = null;
 
-    if (user && !user.deletedAt && user.isActive) {
-      await prisma.passwordResetToken.updateMany({
-        where: { userId: user.id, usedAt: null },
-        data: { usedAt: new Date() },
+    if (!user || user.deletedAt) {
+      await auditService.log({
+        action: 'AUTH_PASSWORD_RESET_UNKNOWN_EMAIL',
+        entityType: 'USER',
+        newValues: { email: normalizedEmail },
+        req,
       });
+      throw new AppError(
+        404,
+        'ACCOUNT_NOT_FOUND',
+        "You don't have an account with this email. Please register first."
+      );
+    }
+
+    if (!user.isActive) {
+      throw new AppError(
+        403,
+        'ACCOUNT_INACTIVE',
+        'Your account has been deactivated. Contact the administrator.'
+      );
+    }
+
+    // Invalidate any previous unused OTP/reset records for this user
+    await prisma.passwordResetToken.updateMany({
+      where: { userId: user.id, usedAt: null },
+      data: { usedAt: new Date() },
+    });
+
+    const otp = String(crypto.randomInt(100000, 1000000));
+    const otpHash = hashToken(`otp:${user.id}:${otp}`);
+    const expiresAt = new Date(Date.now() + env.PASSWORD_RESET_TTL_MINUTES * 60 * 1000);
+
+    await prisma.passwordResetToken.create({
+      data: {
+        userId: user.id,
+        tokenHash: otpHash,
+        expiresAt,
+        ipAddress: req?.ip || req?.socket?.remoteAddress || null,
+      },
+    });
+
+    let resetTokenForTest = null;
+    if (env.NODE_ENV === 'test') {
       const rawToken = generateSecureToken(32);
-      const tokenHash = hashToken(rawToken);
-      const expiresAt = new Date(Date.now() + env.PASSWORD_RESET_TTL_MINUTES * 60 * 1000);
       await prisma.passwordResetToken.create({
         data: {
           userId: user.id,
-          tokenHash,
+          tokenHash: hashToken(rawToken),
           expiresAt,
           ipAddress: req?.ip || req?.socket?.remoteAddress || null,
         },
       });
-      await auditService.log({
-        actorUserId: user.id,
-        actorRole: user.role,
-        action: 'AUTH_PASSWORD_RESET_REQUESTED',
-        entityType: 'USER',
-        entityId: user.id,
-        req,
-      });
-      if (env.EMAIL_PROVIDER === 'console') {
-        logger.info('Password reset link generated (console email provider)', {
-          userId: user.id,
-          email: user.email,
-          resetUrl: `${env.FRONTEND_URL}/reset-password?token=${rawToken}`,
-        });
-      }
-      if (env.NODE_ENV === 'test') resetTokenForTest = rawToken;
+      resetTokenForTest = rawToken;
     }
 
+    await auditService.log({
+      actorUserId: user.id,
+      actorRole: user.role,
+      action: 'AUTH_PASSWORD_RESET_OTP_REQUESTED',
+      entityType: 'USER',
+      entityId: user.id,
+      req,
+    });
+
+    const mailResult = await sendPasswordResetOtpEmail({
+      to: user.email,
+      fullName: user.fullName,
+      otp,
+      expiresMinutes: env.PASSWORD_RESET_TTL_MINUTES,
+    });
+
+    const message = mailResult.delivered
+      ? `A 6-digit OTP has been sent to ${user.email}. It expires in ${env.PASSWORD_RESET_TTL_MINUTES} minutes.`
+      : mailResult.emailConfigured
+        ? 'We could not deliver the OTP email right now. Please try again shortly.'
+        : 'Email delivery is not configured on the server yet (set EMAIL_PROVIDER=resend and RESEND_API_KEY in Render).';
+
     return {
-      message: 'If an active account matches that email address, a password reset link has been sent.',
-      ...(resetTokenForTest ? { _testResetToken: resetTokenForTest } : {}),
+      message,
+      email: user.email,
+      emailDelivered: mailResult.delivered,
+      emailConfigured: mailResult.emailConfigured,
+      expiresInMinutes: env.PASSWORD_RESET_TTL_MINUTES,
+      ...(env.NODE_ENV === 'test' ? { _testOtp: otp, _testResetToken: resetTokenForTest } : {}),
     };
   }
 
-  async function resetPassword({ token, newPassword, req }) {
+  async function resetPassword({ token, email, otp, newPassword, req }) {
+    let tokenHashToFind = null;
+    if (email && otp) {
+      const normalizedEmail = email.trim().toLowerCase();
+      const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+      if (!user || user.deletedAt) {
+        throw new AppError(
+          404,
+          'ACCOUNT_NOT_FOUND',
+          "You don't have an account with this email. Please register first."
+        );
+      }
+      tokenHashToFind = hashToken(`otp:${user.id}:${otp.trim()}`);
+    } else if (token) {
+      tokenHashToFind = hashToken(token);
+    } else {
+      throw new AppError(400, 'INVALID_RESET_TOKEN', 'Provide a valid 6-digit OTP or reset token');
+    }
+
     const resetRecord = await prisma.passwordResetToken.findUnique({
-      where: { tokenHash: hashToken(token) },
+      where: { tokenHash: tokenHashToFind },
       include: { user: true },
     });
     if (!resetRecord || resetRecord.usedAt || resetRecord.expiresAt <= new Date()) {
-      throw new AppError(400, 'INVALID_RESET_TOKEN', 'Password reset token is invalid or expired');
+      throw new AppError(400, 'INVALID_RESET_OTP', 'The OTP or reset token is invalid or has expired');
     }
     if (!resetRecord.user || resetRecord.user.deletedAt || !resetRecord.user.isActive) {
       throw new AppError(403, 'ACCOUNT_INACTIVE', 'Account is deactivated or unavailable');

@@ -565,19 +565,34 @@ describe('CampusPass Phase 1 - Authentication & RBAC API', () => {
     assert.equal(afterLogout.body.error.code, 'SESSION_REVOKED');
   });
 
-  it('completes forgot-password and reset-password flow and revokes prior sessions', async () => {
+  it('completes forgot-password OTP flow, rejects unregistered emails, and revokes prior sessions', async () => {
+    // Unregistered email must return 404 asking the user to register
+    const unknownRes = await request(app)
+      .post('/api/auth/forgot-password')
+      .send({ email: 'notregistered@rguktong.ac.in' });
+    assert.equal(unknownRes.status, 404);
+    assert.equal(unknownRes.body.error.code, 'ACCOUNT_NOT_FOUND');
+    assert.match(unknownRes.body.error.message, /don't have an account/i);
+
     const { token: oldToken } = await loginAs('parent@example.edu', 'Parent@2026!');
 
     const forgotRes = await request(app)
       .post('/api/auth/forgot-password')
       .send({ email: 'parent@example.edu' });
     assert.equal(forgotRes.status, 200);
-    const resetToken = forgotRes.body.data._testResetToken;
-    assert.ok(resetToken);
+    const otp = forgotRes.body.data._testOtp;
+    assert.match(otp, /^\d{6}$/);
 
+    // Wrong OTP rejected
+    const badOtp = await request(app)
+      .post('/api/auth/reset-password')
+      .send({ email: 'parent@example.edu', otp: '000000', newPassword: 'NewParent@2026!' });
+    assert.equal(badOtp.status, 400);
+
+    // Valid OTP resets password
     const resetRes = await request(app)
       .post('/api/auth/reset-password')
-      .send({ token: resetToken, newPassword: 'NewParent@2026!' });
+      .send({ email: 'parent@example.edu', otp, newPassword: 'NewParent@2026!' });
     assert.equal(resetRes.status, 200);
 
     // Old access token must be revoked

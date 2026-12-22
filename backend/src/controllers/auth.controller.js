@@ -69,7 +69,13 @@ function createAuthController(authService) {
     },
     async resetPassword(req, res, next) {
       try {
-        const result = await authService.resetPassword({ token: req.body.token, newPassword: req.body.newPassword, req });
+        const result = await authService.resetPassword({
+          token: req.body.token,
+          email: req.body.email,
+          otp: req.body.otp,
+          newPassword: req.body.newPassword,
+          req,
+        });
         clearRefreshCookie(res);
         return sendSuccess(res, null, result.message);
       } catch (err) {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Search, Upload, UserPlus, Users } from 'lucide-react';
+import { Eye, EyeOff, Search, Upload, UserPlus, Users } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
 import { Alert, Badge, EmptyState, Spinner } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
@@ -18,6 +18,7 @@ export function AdminUsersPage() {
   const [busyId, setBusyId] = useState(null);
 
   const [showCreate, setShowCreate] = useState(false);
+  const [showCreatePassword, setShowCreatePassword] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [csvText, setCsvText] = useState('fullName,email,rollNumber,department,academicYear,hostelCode,phone\n');
   const [createForm, setCreateForm] = useState({
@@ -133,7 +134,17 @@ export function AdminUsersPage() {
           <form onSubmit={handleCreateUser} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <input required className="input-field" placeholder="Full name" value={createForm.fullName} onChange={(e) => setCreateForm({ ...createForm, fullName: e.target.value })} />
             <input required type="email" className="input-field" placeholder="Email" value={createForm.email} onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })} />
-            <input required type="password" className="input-field" placeholder="Strong initial password" value={createForm.password} onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })} />
+            <div className="relative">
+              <input required type={showCreatePassword ? 'text' : 'password'} className="input-field pr-10" placeholder="Strong initial password" value={createForm.password} onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })} />
+              <button
+                type="button"
+                onClick={() => setShowCreatePassword((prev) => !prev)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                aria-label={showCreatePassword ? 'Hide password' : 'Show password'}
+              >
+                {showCreatePassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
             <select className="input-field" value={createForm.role} onChange={(e) => setCreateForm({ ...createForm, role: e.target.value })}>
               <option value="STUDENT">Student</option>
               <option value="WARDEN">Warden</option>

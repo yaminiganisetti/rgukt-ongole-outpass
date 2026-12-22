@@ -76,6 +76,8 @@ export function LoginPage() {
   const [selectedRole, setSelectedRole] = useState('STUDENT');
   const [mode, setMode] = useState('login'); // 'login' | 'register' (Student only)
   const [showPassword, setShowPassword] = useState(false);
+  const [showRegPassword, setShowRegPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [serverError, setServerError] = useState('');
   const [hostels, setHostels] = useState([]);
   const [idCardFront, setIdCardFront] = useState('');
@@ -557,13 +559,23 @@ export function LoginPage() {
                     <label htmlFor="regPassword" className="block text-xs font-semibold text-slate-700 mb-1">
                       Password
                     </label>
-                    <input
-                      id="regPassword"
-                      type="password"
-                      placeholder="Strong password"
-                      className="input-field py-2"
-                      {...registerForm.register('password')}
-                    />
+                    <div className="relative">
+                      <input
+                        id="regPassword"
+                        type={showRegPassword ? 'text' : 'password'}
+                        placeholder="Strong password"
+                        className="input-field py-2 pr-10"
+                        {...registerForm.register('password')}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowRegPassword((prev) => !prev)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                        aria-label={showRegPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showRegPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
                     {registerForm.formState.errors.password && (
                       <p className="mt-1 text-xs text-brand-700">{registerForm.formState.errors.password.message}</p>
                     )}
@@ -573,13 +585,23 @@ export function LoginPage() {
                     <label htmlFor="confirmPassword" className="block text-xs font-semibold text-slate-700 mb-1">
                       Confirm Password
                     </label>
-                    <input
-                      id="confirmPassword"
-                      type="password"
-                      placeholder="Re-enter password"
-                      className="input-field py-2"
-                      {...registerForm.register('confirmPassword')}
-                    />
+                    <div className="relative">
+                      <input
+                        id="confirmPassword"
+                        type={showConfirmPassword ? 'text' : 'password'}
+                        placeholder="Re-enter password"
+                        className="input-field py-2 pr-10"
+                        {...registerForm.register('confirmPassword')}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword((prev) => !prev)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                        aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                      >
+                        {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
                     {registerForm.formState.errors.confirmPassword && (
                       <p className="mt-1 text-xs text-brand-700">{registerForm.formState.errors.confirmPassword.message}</p>
                     )}

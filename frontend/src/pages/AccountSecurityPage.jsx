@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { KeyRound, Laptop, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Laptop, Trash2 } from 'lucide-react';
 import { AppShell } from '../components/layout/AppShell';
 import { Alert, Badge, EmptyState, Spinner } from '../components/ui/Primitives';
 import { api, extractApiError } from '../lib/api';
@@ -15,6 +15,9 @@ export function AccountSecurityPage() {
   const [pwdSuccess, setPwdSuccess] = useState('');
   const [pwdError, setPwdError] = useState('');
   const [revokingId, setRevokingId] = useState(null);
+  const [showCurrentPwd, setShowCurrentPwd] = useState(false);
+  const [showNewPwd, setShowNewPwd] = useState(false);
+  const [showConfirmPwd, setShowConfirmPwd] = useState(false);
 
   const {
     register,
@@ -108,13 +111,23 @@ export function AccountSecurityPage() {
               <label htmlFor="currentPassword" className="block text-sm font-medium text-slate-700 mb-1">
                 Current password
               </label>
-              <input
-                id="currentPassword"
-                type="password"
-                autoComplete="current-password"
-                className="input-field"
-                {...register('currentPassword')}
-              />
+              <div className="relative">
+                <input
+                  id="currentPassword"
+                  type={showCurrentPwd ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  className="input-field pr-10"
+                  {...register('currentPassword')}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowCurrentPwd((prev) => !prev)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  aria-label={showCurrentPwd ? 'Hide current password' : 'Show current password'}
+                >
+                  {showCurrentPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
               {errors.currentPassword && (
                 <p className="mt-1 text-xs text-red-700">{errors.currentPassword.message}</p>
               )}
@@ -124,13 +137,23 @@ export function AccountSecurityPage() {
               <label htmlFor="newPassword" className="block text-sm font-medium text-slate-700 mb-1">
                 New password
               </label>
-              <input
-                id="newPassword"
-                type="password"
-                autoComplete="new-password"
-                className="input-field"
-                {...register('newPassword')}
-              />
+              <div className="relative">
+                <input
+                  id="newPassword"
+                  type={showNewPwd ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  className="input-field pr-10"
+                  {...register('newPassword')}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPwd((prev) => !prev)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  aria-label={showNewPwd ? 'Hide new password' : 'Show new password'}
+                >
+                  {showNewPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
               {errors.newPassword && (
                 <p className="mt-1 text-xs text-red-700">{errors.newPassword.message}</p>
               )}
@@ -140,13 +163,23 @@ export function AccountSecurityPage() {
               <label htmlFor="confirmPassword" className="block text-sm font-medium text-slate-700 mb-1">
                 Confirm new password
               </label>
-              <input
-                id="confirmPassword"
-                type="password"
-                autoComplete="new-password"
-                className="input-field"
-                {...register('confirmPassword')}
-              />
+              <div className="relative">
+                <input
+                  id="confirmPassword"
+                  type={showConfirmPwd ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  className="input-field pr-10"
+                  {...register('confirmPassword')}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPwd((prev) => !prev)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  aria-label={showConfirmPwd ? 'Hide confirm password' : 'Show confirm password'}
+                >
+                  {showConfirmPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
               {errors.confirmPassword && (
                 <p className="mt-1 text-xs text-red-700">{errors.confirmPassword.message}</p>
               )}

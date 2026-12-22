@@ -83,10 +83,21 @@ const registerStudentSchema = z
 
 const forgotPasswordSchema = z.object({ email: emailSchema });
 
-const resetPasswordSchema = z.object({
-  token: z.string().trim().min(20, 'Reset token is required').max(256),
-  newPassword: passwordPolicy,
-});
+const resetPasswordSchema = z
+  .object({
+    token: z.string().trim().min(20, 'Reset token is required').max(256).optional(),
+    email: emailSchema.optional(),
+    otp: z
+      .string()
+      .trim()
+      .regex(/^\d{6}$/, 'Enter the 6-digit OTP sent to your email')
+      .optional(),
+    newPassword: passwordPolicy,
+  })
+  .refine(
+    (data) => Boolean(data.token || (data.email && data.otp)),
+    { message: 'Provide either a valid reset token or your registered email with the 6-digit OTP' }
+  );
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Current password is required').max(128),

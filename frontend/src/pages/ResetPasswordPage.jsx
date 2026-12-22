@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowLeft, Lock } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Lock } from 'lucide-react';
 import { api, extractApiError } from '../lib/api';
 import { resetPasswordSchema } from '../lib/authSchemas';
 import { Alert, BrandLogo, Spinner } from '../components/ui/Primitives';
@@ -12,6 +12,8 @@ export function ResetPasswordPage() {
   const token = searchParams.get('token') || '';
   const [doneMsg, setDoneMsg] = useState('');
   const [serverError, setServerError] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const {
     register,
@@ -87,11 +89,19 @@ export function ResetPasswordPage() {
                   <Lock className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     id="newPassword"
-                    type="password"
+                    type={showNewPassword ? 'text' : 'password'}
                     autoComplete="new-password"
-                    className="input-field pl-10"
+                    className="input-field pl-10 pr-10"
                     {...register('newPassword')}
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPassword((prev) => !prev)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    aria-label={showNewPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
                 </div>
                 {errors.newPassword && (
                   <p className="mt-1 text-xs text-red-700">{errors.newPassword.message}</p>
@@ -109,11 +119,19 @@ export function ResetPasswordPage() {
                   <Lock className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     id="confirmPassword"
-                    type="password"
+                    type={showConfirmPassword ? 'text' : 'password'}
                     autoComplete="new-password"
-                    className="input-field pl-10"
+                    className="input-field pl-10 pr-10"
                     {...register('confirmPassword')}
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((prev) => !prev)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                  >
+                    {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
                 </div>
                 {errors.confirmPassword && (
                   <p className="mt-1 text-xs text-red-700">{errors.confirmPassword.message}</p>
