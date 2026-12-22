@@ -767,23 +767,136 @@ function createOutpassService(prisma, auditService, notificationService) {
   async function updateStudentProfile({ userId, payload, req }) {
     const student = await getStudentByUserId(userId);
     const data = {};
-    if (payload.emergencyContact !== undefined) data.emergencyContact = payload.emergencyContact;
-    if (payload.homeAddress !== undefined) data.homeAddress = payload.homeAddress;
+    const userData = {};
 
-    if (!Object.keys(data).length) {
+    const normalizePhones = (list) => {
+      const seen = new Set();
+      const out = [];
+      for (const raw of Array.isArray(list) ? list : []) {
+        const digits = String(raw || '').replace(/\D/g, '');
+        const clean =
+          digits.length > 10 && digits.startsWith('91')
+            ? digits.slice(-10)
+            : digits.length === 11 && digits.startsWith('0')
+              ? digits.slice(1)
+              : digits;
+        if (/^\d{10,15}$/.test(clean) && !seen.has(clean)) {
+          seen.add(clean);
+          out.push(clean);
+          if (out.length >= 20) break;
+        }
+      }
+      return out;
+    };
+
+    if (payload.fullName !== undefined) userData.fullName = payload.fullName.trim();
+    if (payload.academicYear !== undefined) data.academicYear = payload.academicYear;
+    if (payload.departmentName !== undefined) data.departmentName = payload.departmentName.trim();
+    if (payload.emergencyContact !== undefined) {
+      data.emergencyContact = payload.emergencyContact.trim() || null;
+    }
+    if (payload.homeAddress !== undefined) {
+      data.homeAddress = payload.homeAddress.trim() || null;
+    }
+
+    let targetHostelBlockId = student.hostelBlockId || null;
+    if (payload.hostelBlockId !== undefined) {
+      const rawBlockId = payload.hostelBlockId || null;
+      if (rawBlockId) {
+        const block = await prisma.hostelBlock.findUnique({
+          where: { id: rawBlockId },
+          select: { id: true, isActive: true, deletedAt: true },
+        });
+        if (!block || !block.isActive || block.deletedAt) {
+          throw new AppError(400, 'INVALID_HOSTEL', 'Selected hostel block is not available.');
+        }
+        targetHostelBlockId = block.id;
+      } else {
+        targetHostelBlockId = null;
+      }
+      data.hostelBlockId = targetHostelBlockId;
+    }
+
+    if (payload.roomNumber !== undefined) {
+      const cleanRoom = (payload.roomNumber || '').trim().toUpperCase();
+      if (cleanRoom && targetHostelBlockId && prisma.hostelRoom?.upsert) {
+        const floorGuess = Number.parseInt(cleanRoom[0], 10);
+        const floorNumber = Number.isInteger(floorGuess) && floorGuess >= 0 && floorGuess <= 20 ? floorGuess : 1;
+        const room = await prisma.hostelRoom.upsert({
+          where: { hostelBlockId_roomNumber: { hostelBlockId: targetHostelBlockId, roomNumber: cleanRoom } },
+          update: { isActive: true, deletedAt: null },
+          create: { hostelBlockId: targetHostelBlockId, roomNumber: cleanRoom, floorNumber, capacity: 4, isActive: true },
+          select: { id: true },
+        });
+        data.hostelRoomId = room.id;
+      } else if (!cleanRoom) {
+        data.hostelRoomId = null;
+      }
+    }
+
+    if (payload.idCardFrontUrl) data.idCardFrontUrl = payload.idCardFrontUrl;
+    if (payload.idCardBackUrl) data.idCardBackUrl = payload.idCardBackUrl;
+    if (payload.undertakingLetterUrl) data.undertakingLetterUrl = payload.undertakingLetterUrl;
+    if (payload.extractedIdPhones !== undefined) {
+      data.extractedIdPhones = normalizePhones(payload.extractedIdPhones);
+    }
+    if (payload.extractedUndertakingPhones !== undefined) {
+      data.extractedUndertakingPhones = normalizePhones(payload.extractedUndertakingPhones);
+    }
+
+    if (!Object.keys(data).length && !Object.keys(userData).length) {
       throw new AppError(400, 'NO_CHANGES', 'No editable profile fields were provided');
     }
 
-    const updated = await prisma.student.update({
-      where: { id: student.id },
-      data,
-      select: {
-        id: true,
-        rollNumber: true,
-        emergencyContact: true,
-        homeAddress: true,
-        updatedAt: true,
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      if (Object.keys(userData).length) {
+        await tx.user.update({ where: { id: userId }, data: userData });
+      }
+      if (Object.keys(data).length) {
+        return tx.student.update({
+          where: { id: student.id },
+          data,
+          select: {
+            id: true,
+            rollNumber: true,
+            departmentName: true,
+            academicYear: true,
+            gender: true,
+            emergencyContact: true,
+            homeAddress: true,
+            idCardFrontUrl: true,
+            idCardBackUrl: true,
+            undertakingLetterUrl: true,
+            extractedIdPhones: true,
+            extractedUndertakingPhones: true,
+            hostelBlock: { select: { id: true, code: true, name: true, curfewTime: true } },
+            hostelRoom: { select: { id: true, roomNumber: true, floorNumber: true } },
+            user: { select: { fullName: true, email: true } },
+            updatedAt: true,
+          },
+        });
+      }
+      return tx.student.findUnique({
+        where: { id: student.id },
+        select: {
+          id: true,
+          rollNumber: true,
+          departmentName: true,
+          academicYear: true,
+          gender: true,
+          emergencyContact: true,
+          homeAddress: true,
+          idCardFrontUrl: true,
+          idCardBackUrl: true,
+          undertakingLetterUrl: true,
+          extractedIdPhones: true,
+          extractedUndertakingPhones: true,
+          hostelBlock: { select: { id: true, code: true, name: true, curfewTime: true } },
+          hostelRoom: { select: { id: true, roomNumber: true, floorNumber: true } },
+          user: { select: { fullName: true, email: true } },
+          updatedAt: true,
+        },
+      });
     });
 
     await auditService.log({
@@ -795,12 +908,26 @@ function createOutpassService(prisma, auditService, notificationService) {
       oldValues: {
         emergencyContact: student.emergencyContact,
         homeAddress: student.homeAddress,
+        academicYear: student.academicYear,
+        hostelBlockId: student.hostelBlockId,
       },
-      newValues: data,
+      newValues: {
+        ...(userData.fullName ? { fullName: userData.fullName } : {}),
+        ...(data.academicYear ? { academicYear: data.academicYear } : {}),
+        ...(data.departmentName ? { departmentName: data.departmentName } : {}),
+        ...(data.hostelBlockId !== undefined ? { hostelBlockId: data.hostelBlockId } : {}),
+        ...(data.emergencyContact !== undefined ? { emergencyContact: data.emergencyContact } : {}),
+        ...(data.homeAddress !== undefined ? { homeAddress: data.homeAddress } : {}),
+        updatedDocs: Boolean(data.idCardFrontUrl || data.idCardBackUrl || data.undertakingLetterUrl),
+      },
       req,
     });
 
-    return updated;
+    return {
+      ...updated,
+      fullName: updated.user?.fullName || student.user.fullName,
+      email: updated.user?.email || student.user.email,
+    };
   }
 
   return {

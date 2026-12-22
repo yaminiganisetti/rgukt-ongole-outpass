@@ -105,13 +105,23 @@ const requestExtensionSchema = z.object({
 });
 
 const updateStudentProfileSchema = z.object({
-  emergencyContact: phoneSchema.optional(),
+  fullName: z.string().trim().min(2, 'Full name must be at least 2 characters').max(150).optional(),
+  academicYear: z.enum(['PUC-1', 'PUC-2', 'E1', 'E2', 'E3', 'E4']).optional(),
+  departmentName: z.string().trim().min(2).max(120).optional(),
+  hostelBlockId: z.string().uuid('Select a valid hostel block').optional().or(z.literal('')).nullable(),
+  roomNumber: z.string().trim().max(20, 'Room number is too long').optional().or(z.literal('')).nullable(),
+  emergencyContact: phoneSchema.optional().or(z.literal('')),
   homeAddress: z
     .string()
     .trim()
-    .min(5, 'Home address must be at least 5 characters')
     .max(500, 'Home address must not exceed 500 characters')
-    .optional(),
+    .optional()
+    .or(z.literal('')),
+  idCardFrontUrl: idCardImageSchema.optional().or(z.literal('')),
+  idCardBackUrl: idCardImageSchema.optional().or(z.literal('')),
+  undertakingLetterUrl: idCardImageSchema.optional().or(z.literal('')),
+  extractedIdPhones: z.array(z.string().trim().regex(/^\+?[0-9]{10,15}$/)).max(20).optional(),
+  extractedUndertakingPhones: z.array(z.string().trim().regex(/^\+?[0-9]{10,15}$/)).max(20).optional(),
 });
 
 const listNotificationsQuerySchema = z.object({

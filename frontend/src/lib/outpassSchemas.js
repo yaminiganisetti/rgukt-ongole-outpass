@@ -74,13 +74,19 @@ export const extensionSchema = z.object({
 });
 
 export const contactProfileSchema = z.object({
+  fullName: z.string().trim().min(2, 'Enter your full name').max(150),
+  academicYear: z.enum(['PUC-1', 'PUC-2', 'E1', 'E2', 'E3', 'E4']),
+  departmentName: z.string().trim().min(2, 'Enter your department').max(120),
+  hostelBlockId: z.string().optional().or(z.literal('')),
+  roomNumber: z.string().trim().max(20, 'Room number is too long').optional().or(z.literal('')),
   emergencyContact: z
     .string()
     .trim()
-    .regex(phoneRegex, 'Enter a valid 10 to 15 digit phone number'),
+    .refine((v) => v === '' || phoneRegex.test(v), 'Enter a valid 10 to 15 digit phone number'),
   homeAddress: z
     .string()
     .trim()
-    .min(5, 'Home address must be at least 5 characters')
-    .max(500, 'Home address must not exceed 500 characters'),
+    .max(500, 'Home address must not exceed 500 characters')
+    .optional()
+    .or(z.literal('')),
 });
