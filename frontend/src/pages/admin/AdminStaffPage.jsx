@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { UserCog } from 'lucide-react';
+import { AlertTriangle, Power, Radio, UserCog } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
 import { Alert, Badge, Spinner } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
+import { formatDateTimeIST } from '../../lib/format';
 
 export function AdminStaffPage() {
   const [staff, setStaff] = useState([]);
   const [hostels, setHostels] = useState([]);
   const [gates, setGates] = useState([]);
+  const [dutyRoster, setDutyRoster] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [busyWardenId, setBusyWardenId] = useState(null);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   const [form, setForm] = useState({ staffId: '', targetType: 'hostel', targetId: '', roleLabel: 'PRIMARY' });
@@ -17,14 +20,16 @@ export function AdminStaffPage() {
     setLoading(true);
     setError('');
     try {
-      const [s, h, g] = await Promise.all([
+      const [s, h, g, d] = await Promise.all([
         api.get('/admin/staff'),
         api.get('/admin/hostels'),
         api.get('/admin/gates'),
+        api.get('/admin/wardens/duty'),
       ]);
       setStaff(s.data?.data || []);
       setHostels(h.data?.data || []);
       setGates(g.data?.data || []);
+      setDutyRoster(d.data?.data || null);
     } catch (err) {
       setError(extractApiError(err, 'Unable to load staff assignments.'));
     } finally {
@@ -66,13 +71,133 @@ export function AdminStaffPage() {
     }
   }
 
+  async function toggleWardenDuty(warden) {
+    setBusyWardenId(warden.id);
+    setError('');
+    setFeedback('');
+    try {
+      const next = !warden.isOnDuty;
+      const res = await api.patch(`/admin/wardens/${warden.id}/duty`, {
+        isOnDuty: next,
+        note: next ? 'Activated by Administrator' : 'Set Off Duty by Administrator',
+      });
+      setDutyRoster(res.data?.data || null);
+      setFeedback(`${warden.user?.fullName} marked ${next ? 'ON DUTY' : 'OFF DUTY'}.`);
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to update warden duty status.'));
+    } finally {
+      setBusyWardenId(null);
+    }
+  }
+
   return (
     <AppShell
-      title="Staff Assignments"
-      subtitle="Assign wardens to hostel blocks and security staff to campus gates"
+      title="Staff & Live Warden Duty"
+      subtitle="Monitor live warden duty status, assign hostel blocks & gates, and track duty history"
     >
       {error && <Alert tone="error" className="mb-5">{error}</Alert>}
       {feedback && <Alert tone="success" className="mb-5">{feedback}</Alert>}
+
+      {/* Live Warden Duty Roster */}
+      {dutyRoster && (
+        <section className="card-panel p-6 mb-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Radio className="h-5 w-5 text-brand-700" />
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">Live Warden Duty Status</h2>
+                <p className="text-xs text-surface-muted">
+                  {dutyRoster.onDutyCount} of {dutyRoster.totalWardens} warden(s) currently ON DUTY
+                </p>
+              </div>
+            </div>
+            {dutyRoster.unassignedPendingCount > 0 && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-3 py-1 text-xs font-semibold text-amber-800">
+                <AlertTriangle className="h-3.5 w-3.5" />
+                {dutyRoster.unassignedPendingCount} unassigned request(s) escalated
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {dutyRoster.wardens.map((w) => (
+              <div
+                key={w.id}
+                className={`rounded-xl border p-4 flex flex-col justify-between gap-3 ${
+                  w.isOnDuty ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-200 bg-white'
+                }`}
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-slate-900 truncate">{w.user?.fullName}</p>
+                    <Badge tone={w.isOnDuty ? 'success' : 'neutral'}>
+                      {w.isOnDuty ? 'ON DUTY' : 'OFF DUTY'}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-surface-muted">
+                    {w.employeeCode} · {w.user?.phone || w.user?.email}
+                  </p>
+                  <p className="text-[11px] text-slate-600">
+                    Hostels: {w.assignments?.map((a) => a.hostelBlock?.code).filter(Boolean).join(', ') || 'Unassigned'}
+                  </p>
+                  <p className="text-[11px] text-surface-muted">
+                    {w.dutyUpdatedAt ? `Updated ${formatDateTimeIST(w.dutyUpdatedAt)}` : 'Never toggled'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={busyWardenId === w.id}
+                  onClick={() => toggleWardenDuty(w)}
+                  className={`py-1.5 px-3 text-xs rounded-lg inline-flex items-center justify-center gap-1.5 font-semibold border transition-colors ${
+                    w.isOnDuty
+                      ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                      : 'bg-emerald-700 border-emerald-700 text-white hover:bg-emerald-800'
+                  }`}
+                >
+                  <Power className="h-3.5 w-3.5" />
+                  <span>{busyWardenId === w.id ? 'Updating...' : w.isOnDuty ? 'Set Off Duty' : 'Set On Duty'}</span>
+                </button>
+              </div>
+            ))}
+          </div>
+
+          {dutyRoster.dutyLogs?.length > 0 && (
+            <div className="pt-3 border-t border-surface-border">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700 mb-2">Recent Duty History</h3>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="text-surface-muted border-b border-surface-border">
+                    <tr>
+                      <th className="py-2 pr-4 font-medium">Warden</th>
+                      <th className="py-2 pr-4 font-medium">Status</th>
+                      <th className="py-2 pr-4 font-medium">Note</th>
+                      <th className="py-2 font-medium">Timestamp (IST)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-surface-border">
+                    {dutyRoster.dutyLogs.slice(0, 10).map((log) => (
+                      <tr key={log.id}>
+                        <td className="py-2 pr-4 font-medium text-slate-800 whitespace-nowrap">
+                          {log.staff?.user?.fullName} ({log.staff?.employeeCode})
+                        </td>
+                        <td className="py-2 pr-4 whitespace-nowrap">
+                          <Badge tone={log.isOnDuty ? 'success' : 'neutral'}>
+                            {log.isOnDuty ? 'ON DUTY' : 'OFF DUTY'}
+                          </Badge>
+                        </td>
+                        <td className="py-2 pr-4 text-slate-700">{log.note || '—'}</td>
+                        <td className="py-2 text-surface-muted whitespace-nowrap">
+                          {formatDateTimeIST(log.createdAt)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="card-panel p-6 mb-6">
         <div className="flex items-center gap-2 mb-4">

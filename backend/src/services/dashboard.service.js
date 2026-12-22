@@ -168,28 +168,50 @@ function createDashboardService(prisma) {
     const assignedBlockIds = staff.assignments.map((a) => a.hostelBlockId).filter(Boolean);
     const blockFilter = assignedBlockIds.length ? { hostelBlockId: { in: assignedBlockIds } } : {};
 
-    const [totalStudents, pendingApprovals, approvedOutpasses, studentsOutside, overdueStudents, emergencyRequests, recentRequests] =
-      await Promise.all([
-        prisma.student.count({ where: { ...blockFilter, deletedAt: null } }),
-        prisma.outpassRequest.count({ where: { ...blockFilter, deletedAt: null, status: 'WARDEN_PENDING' } }),
-        prisma.outpassRequest.count({ where: { ...blockFilter, deletedAt: null, status: 'APPROVED' } }),
-        prisma.student.count({ where: { ...blockFilter, deletedAt: null, isOutsideCampus: true } }),
-        prisma.outpassRequest.count({ where: { ...blockFilter, deletedAt: null, status: 'OVERDUE' } }),
-        prisma.outpassRequest.count({
-          where: { ...blockFilter, deletedAt: null, isEmergency: true, status: { in: ['PARENT_PENDING', 'WARDEN_PENDING', 'PARENT_TIMEOUT'] } },
-        }),
-        prisma.outpassRequest.findMany({
-          where: { ...blockFilter, deletedAt: null },
-          orderBy: { createdAt: 'desc' },
-          take: 5,
-          select: {
-            id: true, requestCode: true, category: true, destination: true,
-            departureAt: true, expectedReturnAt: true, status: true, isEmergency: true,
-            student: { select: { rollNumber: true, user: { select: { fullName: true } } } },
-            hostelBlock: { select: { code: true } },
-          },
-        }),
-      ]);
+    const [
+      totalStudents,
+      pendingApprovals,
+      unassignedRequests,
+      approvedOutpasses,
+      studentsOutside,
+      overdueStudents,
+      emergencyRequests,
+      recentRequests,
+      onDutyPeersCount,
+    ] = await Promise.all([
+      prisma.student.count({ where: { ...blockFilter, deletedAt: null } }),
+      prisma.outpassRequest.count({ where: { ...blockFilter, deletedAt: null, status: 'WARDEN_PENDING' } }),
+      prisma.outpassRequest.count({ where: { ...blockFilter, deletedAt: null, status: 'WARDEN_PENDING', isUnassigned: true } }),
+      prisma.outpassRequest.count({ where: { ...blockFilter, deletedAt: null, status: 'APPROVED' } }),
+      prisma.student.count({ where: { ...blockFilter, deletedAt: null, isOutsideCampus: true } }),
+      prisma.outpassRequest.count({ where: { ...blockFilter, deletedAt: null, status: 'OVERDUE' } }),
+      prisma.outpassRequest.count({
+        where: { ...blockFilter, deletedAt: null, isEmergency: true, status: { in: ['PARENT_PENDING', 'WARDEN_PENDING', 'PARENT_TIMEOUT'] } },
+      }),
+      prisma.outpassRequest.findMany({
+        where: { ...blockFilter, deletedAt: null },
+        orderBy: { createdAt: 'desc' },
+        take: 5,
+        select: {
+          id: true, requestCode: true, category: true, destination: true,
+          departureAt: true, expectedReturnAt: true, status: true, isEmergency: true, isUnassigned: true,
+          student: { select: { rollNumber: true, user: { select: { fullName: true } } } },
+          hostelBlock: { select: { code: true } },
+        },
+      }),
+      prisma.staff?.count
+        ? prisma.staff.count({
+            where: {
+              deletedAt: null,
+              isOnDuty: true,
+              user: { role: 'WARDEN', isActive: true, deletedAt: null },
+              ...(assignedBlockIds.length
+                ? { assignments: { some: { isActive: true, hostelBlockId: { in: assignedBlockIds } } } }
+                : {}),
+            },
+          })
+        : Promise.resolve(staff.isOnDuty ? 1 : 0),
+    ]);
 
     return {
       warden: {
@@ -198,9 +220,21 @@ function createDashboardService(prisma) {
         designation: staff.designation,
         fullName: staff.user.fullName,
         email: staff.user.email,
+        isOnDuty: Boolean(staff.isOnDuty),
+        dutyUpdatedAt: staff.dutyUpdatedAt || null,
+        dutyNote: staff.dutyNote || null,
+        onDutyWardensCount: onDutyPeersCount,
         assignedHostels: staff.assignments.map((a) => a.hostelBlock).filter(Boolean),
       },
-      summary: { totalStudents, pendingApprovals, approvedOutpasses, studentsOutside, overdueStudents, emergencyRequests },
+      summary: {
+        totalStudents,
+        pendingApprovals,
+        unassignedRequests,
+        approvedOutpasses,
+        studentsOutside,
+        overdueStudents,
+        emergencyRequests,
+      },
       recentRequests,
     };
   }
@@ -259,7 +293,8 @@ function createDashboardService(prisma) {
   async function getAdminDashboard() {
     const [
       totalUsers, activeUsers, totalStudents, totalParents, totalWardens, totalSecurity,
-      hostelBlocks, gates, activeOutpasses, studentsOutside, overdueRequests, recentAuditLogs,
+      hostelBlocks, gates, activeOutpasses, studentsOutside, overdueRequests,
+      unassignedRequests, wardensOnDuty, recentAuditLogs,
     ] = await Promise.all([
       prisma.user.count({ where: { deletedAt: null } }),
       prisma.user.count({ where: { deletedAt: null, isActive: true } }),
@@ -272,6 +307,10 @@ function createDashboardService(prisma) {
       prisma.outpassRequest.count({ where: { deletedAt: null, status: { in: ['APPROVED', 'OUTSIDE_CAMPUS', 'OVERDUE'] } } }),
       prisma.student.count({ where: { deletedAt: null, isOutsideCampus: true } }),
       prisma.outpassRequest.count({ where: { deletedAt: null, status: 'OVERDUE' } }),
+      prisma.outpassRequest.count({ where: { deletedAt: null, status: 'WARDEN_PENDING', isUnassigned: true } }),
+      prisma.staff?.count
+        ? prisma.staff.count({ where: { deletedAt: null, isOnDuty: true, user: { role: 'WARDEN', isActive: true, deletedAt: null } } })
+        : Promise.resolve(0),
       prisma.auditLog.findMany({
         orderBy: { createdAt: 'desc' },
         take: 8,
@@ -286,6 +325,7 @@ function createDashboardService(prisma) {
       summary: {
         totalUsers, activeUsers, totalStudents, totalParents, totalWardens, totalSecurity,
         hostelBlocks, gates, activeOutpasses, studentsOutside, overdueRequests,
+        unassignedRequests, wardensOnDuty,
       },
       recentAuditLogs,
     };

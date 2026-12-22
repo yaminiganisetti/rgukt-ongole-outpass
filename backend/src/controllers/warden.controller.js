@@ -2,6 +2,35 @@ const { sendSuccess } = require('../utils/errors');
 
 function createWardenController(wardenService) {
   return {
+    async getDutyStatus(req, res, next) {
+      try {
+        const data = await wardenService.getDutyStatus({ userId: req.auth.userId });
+        return sendSuccess(res, data, 'Duty status loaded');
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async updateDutyStatus(req, res, next) {
+      try {
+        const data = await wardenService.updateDutyStatus({
+          userId: req.auth.userId,
+          isOnDuty: req.body.isOnDuty,
+          note: req.body.note,
+          changedByUserId: req.auth.userId,
+          actorRole: 'WARDEN',
+          req,
+        });
+        return sendSuccess(
+          res,
+          data,
+          req.body.isOnDuty ? 'You are now ON DUTY' : 'You are now OFF DUTY'
+        );
+      } catch (err) {
+        return next(err);
+      }
+    },
+
     async listRequests(req, res, next) {
       try {
         const result = await wardenService.listRequests({

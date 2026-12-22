@@ -535,6 +535,81 @@ function createAdminService(prisma, auditService) {
     return prisma.holiday.update({ where: { id }, data: { isActive: false } });
   }
 
+  async function getWardenDutyRoster() {
+    const [wardens, unassignedPendingCount, dutyLogs] = await Promise.all([
+      prisma.staff.findMany({
+        where: { deletedAt: null, user: { role: 'WARDEN', deletedAt: null } },
+        orderBy: [{ isOnDuty: 'desc' }, { employeeCode: 'asc' }],
+        include: {
+          user: { select: { id: true, fullName: true, email: true, phone: true, isActive: true } },
+          assignments: {
+            where: { isActive: true, hostelBlockId: { not: null } },
+            include: { hostelBlock: { select: { id: true, code: true, name: true } } },
+          },
+        },
+      }),
+      prisma.outpassRequest.count({
+        where: { deletedAt: null, status: 'WARDEN_PENDING', isUnassigned: true },
+      }),
+      prisma.wardenDutyLog?.findMany
+        ? prisma.wardenDutyLog.findMany({
+            orderBy: { createdAt: 'desc' },
+            take: 25,
+            include: {
+              staff: { select: { employeeCode: true, user: { select: { fullName: true } } } },
+            },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    return {
+      onDutyCount: wardens.filter((w) => w.isOnDuty && w.user?.isActive).length,
+      totalWardens: wardens.length,
+      unassignedPendingCount,
+      wardens,
+      dutyLogs,
+    };
+  }
+
+  async function overrideWardenDuty({ staffId, isOnDuty, note, actor, req }) {
+    const staff = await prisma.staff.findUnique({
+      where: { id: staffId },
+      include: { user: { select: { id: true, fullName: true, role: true } } },
+    });
+    if (!staff || staff.deletedAt || staff.user?.role !== 'WARDEN') {
+      throw new AppError(404, 'WARDEN_NOT_FOUND', 'Warden staff record not found');
+    }
+    const now = new Date();
+    const cleanNote = note?.trim() || (isOnDuty ? 'Set On Duty by Admin' : 'Set Off Duty by Admin');
+
+    await prisma.staff.update({
+      where: { id: staffId },
+      data: { isOnDuty: Boolean(isOnDuty), dutyUpdatedAt: now, dutyNote: cleanNote },
+    });
+    if (prisma.wardenDutyLog?.create) {
+      await prisma.wardenDutyLog.create({
+        data: {
+          staffId,
+          isOnDuty: Boolean(isOnDuty),
+          note: cleanNote,
+          changedByUserId: actor.userId,
+          createdAt: now,
+        },
+      });
+    }
+    await auditService.log({
+      actorUserId: actor.userId,
+      actorRole: actor.role,
+      action: isOnDuty ? 'ADMIN_WARDEN_DUTY_ON' : 'ADMIN_WARDEN_DUTY_OFF',
+      entityType: 'STAFF',
+      entityId: staffId,
+      oldValues: { isOnDuty: Boolean(staff.isOnDuty) },
+      newValues: { isOnDuty: Boolean(isOnDuty), note: cleanNote },
+      req,
+    });
+    return getWardenDutyRoster();
+  }
+
   return {
     createUser,
     updateUser,
@@ -552,6 +627,8 @@ function createAdminService(prisma, auditService) {
     listStaff,
     createStaffAssignment,
     revokeStaffAssignment,
+    getWardenDutyRoster,
+    overrideWardenDuty,
     listSettings,
     upsertSetting,
     listHolidays,

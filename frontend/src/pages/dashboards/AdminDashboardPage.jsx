@@ -58,13 +58,31 @@ export function AdminDashboardPage() {
         </div>
       ) : data ? (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          {summary.unassignedRequests > 0 && (
+            <Alert tone="warning" title={`${summary.unassignedRequests} unassigned outpass request(s) need attention`}>
+              No warden was on duty when these requests were submitted.{' '}
+              <Link to="/admin/staff" className="font-semibold underline">
+                View Live Warden Duty Roster
+              </Link>
+            </Alert>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
             <StatCard
               label="Total Accounts"
               value={summary.totalUsers}
               hint={`${summary.activeUsers} active`}
               icon={Users}
             />
+            <Link to="/admin/staff" className="block hover:opacity-95 transition-opacity">
+              <StatCard
+                label="Wardens On Duty"
+                value={`${summary.wardensOnDuty ?? 0}/${summary.totalWardens}`}
+                hint={summary.unassignedRequests > 0 ? `${summary.unassignedRequests} escalated` : 'All covered'}
+                icon={ShieldCheck}
+                tone={summary.wardensOnDuty > 0 ? 'default' : 'danger'}
+              />
+            </Link>
             <StatCard label="Hostel Blocks" value={summary.hostelBlocks} icon={Building2} />
             <StatCard label="Campus Gates" value={summary.gates} icon={DoorOpen} />
             <StatCard label="Outside Campus" value={summary.studentsOutside} icon={MapPin} />

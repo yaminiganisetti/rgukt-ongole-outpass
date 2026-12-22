@@ -134,6 +134,9 @@ async function main() {
       designation: 'Hostel Warden',
       department: 'Hostel Administration',
       shiftInfo: '08:00 - 20:00',
+      isOnDuty: true,
+      dutyUpdatedAt: new Date(),
+      dutyNote: 'Initial default shift',
     },
   });
 

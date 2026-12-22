@@ -140,8 +140,12 @@ export function WardenRequestDetailPage() {
                 <h2 className="text-lg font-bold text-slate-900">{data.requestCode}</h2>
                 <Badge tone={meta.tone}>{meta.label}</Badge>
                 {data.isEmergency && <Badge tone="danger">Emergency</Badge>}
+                {data.isUnassigned && <Badge tone="warning">Unassigned Escalation</Badge>}
                 {data.emergencyOverride && <Badge tone="warning">Emergency Override</Badge>}
               </div>
+              {data.assignedWardenNote && (
+                <p className="text-xs text-surface-muted mb-3">{data.assignedWardenNote}</p>
+              )}
 
               <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
                 <div>

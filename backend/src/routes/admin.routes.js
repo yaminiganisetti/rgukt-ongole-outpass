@@ -1,21 +1,8 @@
 const express = require('express');
 const { validate } = require('../middleware/validate');
 const { adminUsersQuerySchema, uuidParamSchema, updateUserStatusSchema } = require('../validators/auth.validators');
-const {
-  createUserSchema,
-  updateUserSchema,
-  adminResetPasswordSchema,
-  bulkImportStudentsSchema,
-  createHostelSchema,
-  updateHostelSchema,
-  createRoomSchema,
-  createGateSchema,
-  updateGateSchema,
-  createDepartmentSchema,
-  createStaffAssignmentSchema,
-  upsertSettingSchema,
-  createHolidaySchema,
-} = require('../validators/admin.validators');
+const { createUserSchema, updateUserSchema, adminResetPasswordSchema, bulkImportStudentsSchema, createHostelSchema, updateHostelSchema, createRoomSchema, createGateSchema, updateGateSchema, createDepartmentSchema, createStaffAssignmentSchema, upsertSettingSchema, createHolidaySchema } = require('../validators/admin.validators');
+const { wardenDutyUpdateSchema } = require('../validators/warden.validators');
 
 function createAdminRouter({ controller, adminController, schedulerController, authenticate, requireRoles }) {
   const router = express.Router();
@@ -45,6 +32,8 @@ function createAdminRouter({ controller, adminController, schedulerController, a
     router.get('/staff', adminController.listStaff);
     router.post('/staff-assignments', validate(createStaffAssignmentSchema), adminController.createAssignment);
     router.patch('/staff-assignments/:id/revoke', validate(uuidParamSchema, 'params'), adminController.revokeAssignment);
+    router.get('/wardens/duty', adminController.getWardenDutyRoster);
+    router.patch('/wardens/:id/duty', validate(uuidParamSchema, 'params'), validate(wardenDutyUpdateSchema), adminController.overrideWardenDuty);
 
     router.get('/settings', adminController.listSettings);
     router.put('/settings/:key', validate(upsertSettingSchema), adminController.upsertSetting);

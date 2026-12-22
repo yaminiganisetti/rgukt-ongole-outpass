@@ -94,6 +94,8 @@ function createWardenService(prisma, auditService, notificationService) {
     switch (scope) {
       case 'pending':
         return { status: 'WARDEN_PENDING' };
+      case 'unassigned':
+        return { status: 'WARDEN_PENDING', isUnassigned: true };
       case 'approved':
         return { status: 'APPROVED' };
       case 'rejected':
@@ -319,7 +321,7 @@ function createWardenService(prisma, auditService, notificationService) {
   }
 
   async function decideRequest({ userId, outpassId, decision, remarks, isEmergencyOverride = false, req }) {
-    const { assignedBlockIds } = await getWardenScope(userId);
+    const { staff, assignedBlockIds } = await getWardenScope(userId);
     const record = await prisma.outpassRequest.findUnique({
       where: { id: outpassId },
       include: {
@@ -434,6 +436,8 @@ function createWardenService(prisma, auditService, notificationService) {
         data: {
           status: nextStatus,
           wardenRespondedAt: now,
+          isUnassigned: false,
+          assignedWardenStaffId: staff.id,
           ...(isEmergencyOverride ? { emergencyOverride: true } : {}),
         },
         include: {
@@ -718,7 +722,122 @@ function createWardenService(prisma, auditService, notificationService) {
     };
   }
 
+  async function getDutyStatus({ userId }) {
+    const { staff, assignedBlockIds, assignedHostels } = await getWardenScope(userId);
+    const [dutyLogs, onDutyPeersCount, unassignedWaitingCount] = await Promise.all([
+      prisma.wardenDutyLog?.findMany
+        ? prisma.wardenDutyLog.findMany({
+            where: { staffId: staff.id },
+            orderBy: { createdAt: 'desc' },
+            take: 15,
+            select: { id: true, isOnDuty: true, note: true, changedByUserId: true, createdAt: true },
+          })
+        : Promise.resolve([]),
+      prisma.staff?.count
+        ? prisma.staff.count({
+            where: {
+              deletedAt: null,
+              isOnDuty: true,
+              user: { role: 'WARDEN', isActive: true, deletedAt: null },
+              ...(assignedBlockIds.length
+                ? { assignments: { some: { isActive: true, hostelBlockId: { in: assignedBlockIds } } } }
+                : {}),
+            },
+          })
+        : Promise.resolve(staff.isOnDuty ? 1 : 0),
+      prisma.outpassRequest?.count
+        ? prisma.outpassRequest.count({
+            where: {
+              deletedAt: null,
+              status: 'WARDEN_PENDING',
+              isUnassigned: true,
+              ...(assignedBlockIds.length ? { hostelBlockId: { in: assignedBlockIds } } : {}),
+            },
+          })
+        : Promise.resolve(0),
+    ]);
+
+    return {
+      staffId: staff.id,
+      employeeCode: staff.employeeCode,
+      isOnDuty: Boolean(staff.isOnDuty),
+      dutyUpdatedAt: staff.dutyUpdatedAt || null,
+      dutyNote: staff.dutyNote || null,
+      assignedHostels,
+      onDutyWardensCount: onDutyPeersCount,
+      unassignedWaitingCount,
+      dutyLogs,
+    };
+  }
+
+  async function updateDutyStatus({ userId, isOnDuty, note, changedByUserId, actorRole = 'WARDEN', req }) {
+    const { staff, assignedBlockIds } = await getWardenScope(userId);
+    const now = new Date();
+    const cleanNote = note?.trim() || null;
+
+    await prisma.staff.update({
+      where: { id: staff.id },
+      data: {
+        isOnDuty: Boolean(isOnDuty),
+        dutyUpdatedAt: now,
+        dutyNote: cleanNote,
+      },
+    });
+
+    if (prisma.wardenDutyLog?.create) {
+      await prisma.wardenDutyLog.create({
+        data: {
+          staffId: staff.id,
+          isOnDuty: Boolean(isOnDuty),
+          note: cleanNote,
+          changedByUserId: changedByUserId || userId,
+          createdAt: now,
+        },
+      });
+    }
+
+    // When a warden goes ON DUTY, alert them about any unassigned pending requests waiting in their hostels
+    let alertedUnassignedCount = 0;
+    if (isOnDuty && prisma.outpassRequest?.findMany) {
+      const waiting = await prisma.outpassRequest.findMany({
+        where: {
+          deletedAt: null,
+          status: 'WARDEN_PENDING',
+          isUnassigned: true,
+          ...(assignedBlockIds.length ? { hostelBlockId: { in: assignedBlockIds } } : {}),
+        },
+        select: { id: true, requestCode: true },
+        take: 25,
+      });
+      alertedUnassignedCount = waiting.length;
+      if (waiting.length > 0) {
+        await notificationService.createInApp({
+          userId: staff.userId,
+          eventType: 'UNASSIGNED_REQUESTS_WAITING',
+          title: `${waiting.length} Unassigned Outpass Request(s) Waiting`,
+          message: `You are now ON DUTY. Review waiting requests: ${waiting.map((w) => w.requestCode).slice(0, 5).join(', ')}.`,
+          metadata: { count: waiting.length, requestIds: waiting.map((w) => w.id) },
+        });
+      }
+    }
+
+    await auditService.log({
+      actorUserId: changedByUserId || userId,
+      actorRole,
+      action: isOnDuty ? 'WARDEN_DUTY_ON' : 'WARDEN_DUTY_OFF',
+      entityType: 'STAFF',
+      entityId: staff.id,
+      oldValues: { isOnDuty: Boolean(staff.isOnDuty) },
+      newValues: { isOnDuty: Boolean(isOnDuty), note: cleanNote, alertedUnassignedCount },
+      req,
+    });
+
+    return getDutyStatus({ userId });
+  }
+
   return {
+    getDutyStatus,
+    updateDutyStatus,
     listRequests,
     getRequestById,
     decideRequest,

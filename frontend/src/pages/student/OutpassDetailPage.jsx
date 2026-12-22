@@ -154,6 +154,12 @@ export function OutpassDetailPage() {
                 )}
               </div>
 
+              {data.isUnassigned && data.status === 'WARDEN_PENDING' && (
+                <Alert tone="warning" className="mb-4">
+                  No warden was on duty for your hostel when you submitted this request. It has been escalated to Administration and will notify the next on-duty warden.
+                </Alert>
+              )}
+
               <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
                 <div>
                   <dt className="text-xs text-surface-muted">Destination</dt>

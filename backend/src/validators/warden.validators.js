@@ -5,7 +5,7 @@ const wardenRequestsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(15),
   scope: z
-    .enum(['all', 'pending', 'approved', 'rejected', 'active', 'outside', 'overdue', 'emergency'])
+    .enum(['all', 'pending', 'unassigned', 'approved', 'rejected', 'active', 'outside', 'overdue', 'emergency'])
     .default('all'),
   status: z.enum(OUTPASS_STATUSES).optional(),
   category: z.enum(OUTPASS_CATEGORIES).optional(),
@@ -53,7 +53,7 @@ const wardenExtensionDecisionSchema = z
 
 const wardenReportQuerySchema = z.object({
   scope: z
-    .enum(['all', 'pending', 'approved', 'rejected', 'active', 'outside', 'overdue', 'emergency'])
+    .enum(['all', 'pending', 'unassigned', 'approved', 'rejected', 'active', 'outside', 'overdue', 'emergency'])
     .default('all'),
   category: z.enum(OUTPASS_CATEGORIES).optional(),
   hostelBlockId: z.string().uuid().optional(),
@@ -61,9 +61,15 @@ const wardenReportQuerySchema = z.object({
   to: z.string().optional(),
 });
 
+const wardenDutyUpdateSchema = z.object({
+  isOnDuty: z.boolean(),
+  note: z.string().trim().max(200, 'Duty note must not exceed 200 characters').optional().nullable(),
+});
+
 module.exports = {
   wardenRequestsQuerySchema,
   wardenDecisionSchema,
   wardenExtensionDecisionSchema,
   wardenReportQuerySchema,
+  wardenDutyUpdateSchema,
 };

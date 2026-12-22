@@ -58,6 +58,24 @@ function createAdminController(adminService) {
     revokeAssignment: async (req, res, next) => {
       try { return sendSuccess(res, await adminService.revokeStaffAssignment({ id: req.params.id, actor: req.auth, req }), 'Assignment revoked'); } catch (err) { return next(err); }
     },
+    getWardenDutyRoster: async (_req, res, next) => {
+      try { return sendSuccess(res, await adminService.getWardenDutyRoster(), 'Warden duty roster loaded'); } catch (err) { return next(err); }
+    },
+    overrideWardenDuty: async (req, res, next) => {
+      try {
+        return sendSuccess(
+          res,
+          await adminService.overrideWardenDuty({
+            staffId: req.params.id,
+            isOnDuty: req.body.isOnDuty,
+            note: req.body.note,
+            actor: req.auth,
+            req,
+          }),
+          `Warden marked ${req.body.isOnDuty ? 'ON DUTY' : 'OFF DUTY'}`
+        );
+      } catch (err) { return next(err); }
+    },
     listSettings: async (_req, res, next) => {
       try { return sendSuccess(res, await adminService.listSettings(), 'Settings loaded'); } catch (err) { return next(err); }
     },

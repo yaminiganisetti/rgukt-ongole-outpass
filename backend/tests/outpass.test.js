@@ -113,6 +113,10 @@ function createMockPrisma() {
         if (where.email) return [...state.users.values()].find((u) => u.email === where.email) || null;
         return null;
       },
+      findMany: async ({ where = {} }) =>
+        [...state.users.values()].filter(
+          (u) => (!where.role || u.role === where.role) && (where.isActive === undefined || u.isActive === where.isActive) && !u.deletedAt
+        ),
       update: async ({ where, data }) => {
         const u = state.users.get(where.id);
         Object.assign(u, data, { updatedAt: new Date() });
@@ -151,13 +155,40 @@ function createMockPrisma() {
       findUnique: async ({ where }) => state.parents.get(where.userId) || null,
     },
     staff: {
-      findUnique: async ({ where }) => state.staff.get(where.userId) || null,
+      findUnique: async ({ where }) => {
+        const sf = state.staff.get(where.userId) || [...state.staff.values()].find((x) => x.id === where.id) || null;
+        if (!sf) return null;
+        const assigns = state.staffAssignments
+          .filter((a) => a.isActive && (a.staffId === sf.id || a.staff?.userId === sf.userId))
+          .map((a) => ({ ...a, hostelBlock: { id: a.hostelBlockId, code: 'BH-1', name: 'Block 1', curfewTime: '21:00' } }));
+        return { ...sf, user: state.users.get(sf.userId) || null, assignments: assigns };
+      },
+      update: async ({ where, data }) => {
+        const sf = [...state.staff.values()].find((x) => x.id === where.id);
+        Object.assign(sf, data);
+        return { ...sf };
+      },
+      count: async ({ where = {} }) =>
+        [...state.staff.values()].filter((sf) => !sf.deletedAt && (where.isOnDuty === undefined || sf.isOnDuty === where.isOnDuty)).length,
+    },
+    wardenDutyLog: {
+      create: async ({ data }) => {
+        if (!state.wardenDutyLogs) state.wardenDutyLogs = [];
+        const rec = { id: crypto.randomUUID(), createdAt: new Date(), ...data };
+        state.wardenDutyLogs.push(rec);
+        return rec;
+      },
+      findMany: async ({ where = {} }) =>
+        (state.wardenDutyLogs || []).filter((l) => !where.staffId || l.staffId === where.staffId).reverse(),
     },
     staffAssignment: {
       findMany: async ({ where }) =>
-        state.staffAssignments.filter(
-          (a) => a.hostelBlockId === where.hostelBlockId && a.isActive === where.isActive
-        ),
+        state.staffAssignments
+          .filter((a) => a.hostelBlockId === where.hostelBlockId && a.isActive === where.isActive)
+          .map((a) => {
+            const sf = state.staff.get(a.staff?.userId);
+            return { ...a, staff: sf ? { ...sf, user: state.users.get(sf.userId) } : a.staff };
+          }),
     },
     institutionSetting: {
       findMany: async ({ where }) =>
@@ -352,9 +383,10 @@ describe('CampusPass Phase 2 - Student Outpass APIs', () => {
     }
 
     prisma._state.parents.set(parentUserId, { id: 'par-1', userId: parentUserId, deletedAt: null });
-    prisma._state.staff.set(wardenUserId, { id: 'stf-1', userId: wardenUserId, employeeCode: 'WRD-1', deletedAt: null });
+    prisma._state.staff.set(wardenUserId, { id: 'stf-1', userId: wardenUserId, employeeCode: 'WRD-1', isOnDuty: true, deletedAt: null });
     prisma._state.staffAssignments.push({
       id: 'sa-1',
+      staffId: 'stf-1',
       hostelBlockId: 'blk-1',
       isActive: true,
       staff: { userId: wardenUserId },
@@ -464,6 +496,59 @@ describe('CampusPass Phase 2 - Student Outpass APIs', () => {
     assert.equal(studentNotifs.length, 1);
     assert.equal(wardenNotifs.length, 1);
     assert.equal(prisma._state.auditLogs.some((a) => a.action === 'OUTPASS_SUBMITTED'), true);
+  });
+
+  it('escalates unassigned requests to Admin when no warden is on duty, then alerts warden on Duty ON', async () => {
+    const adminUserId = crypto.randomUUID();
+    prisma._state.users.set(adminUserId, {
+      id: adminUserId,
+      email: 'admin@example.edu',
+      fullName: 'Chief Admin',
+      role: 'ADMIN',
+      passwordHash: pwdHash,
+      isActive: true,
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+      deletedAt: null,
+    });
+    // Mark warden OFF DUTY
+    prisma._state.staff.get(wardenUserId).isOnDuty = false;
+
+    const s1Token = await login('s1@example.edu');
+    const applyRes = await request(app)
+      .post('/api/outpasses')
+      .set('Authorization', `Bearer ${s1Token}`)
+      .send({
+        category: 'OVERNIGHT_PASS',
+        reason: 'Going home while warden is off duty',
+        destination: 'Vijayawada',
+        departureAt: futureISO(24),
+        expectedReturnAt: futureISO(72),
+        emergencyContact: '9876543210',
+      });
+    assert.equal(applyRes.status, 201);
+    assert.equal(applyRes.body.data.isUnassigned, true);
+
+    // Off-duty warden must NOT receive direct request notification; Admin MUST receive escalation alert
+    const allNotifs = [...prisma._state.notifications.values()];
+    assert.equal(allNotifs.some((n) => n.userId === wardenUserId && n.eventType === 'WARDEN_APPROVAL_REQUESTED'), false);
+    assert.equal(allNotifs.some((n) => n.userId === adminUserId && n.eventType === 'WARDEN_UNAVAILABLE_ESCALATION'), true);
+
+    // Warden toggles ON DUTY -> receives waiting unassigned requests alert + duty log recorded
+    const wToken = await login('w1@example.edu');
+    const dutyOnRes = await request(app)
+      .patch('/api/warden/duty')
+      .set('Authorization', `Bearer ${wToken}`)
+      .send({ isOnDuty: true, note: 'Evening shift started' });
+    assert.equal(dutyOnRes.status, 200);
+    assert.equal(dutyOnRes.body.data.isOnDuty, true);
+    assert.equal(dutyOnRes.body.data.dutyLogs.length, 1);
+    assert.equal(
+      [...prisma._state.notifications.values()].some(
+        (n) => n.userId === wardenUserId && n.eventType === 'UNASSIGNED_REQUESTS_WAITING'
+      ),
+      true
+    );
   });
 
   it('enforces date, duration, curfew, guardian, and overlap rules', async () => {

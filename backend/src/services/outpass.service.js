@@ -245,44 +245,131 @@ function createOutpassService(prisma, auditService, notificationService) {
         },
       });
 
-      // Notify student
+      // Smart Live Warden Routing:
+      // 1. Identify currently ON-DUTY active wardens assigned to the student's hostel block.
+      // 2. If student has no hostel block assigned, fall back to any ON-DUTY active campus warden.
+      // 3. If NO relevant warden is on duty, mark request as unassigned and escalate to ADMIN.
+      let onDutyWardens = [];
+      if (student.hostelBlockId && tx.staffAssignment?.findMany) {
+        const hostelAssignments = await tx.staffAssignment.findMany({
+          where: { hostelBlockId: student.hostelBlockId, isActive: true },
+          include: {
+            staff: {
+              select: {
+                id: true,
+                userId: true,
+                isOnDuty: true,
+                deletedAt: true,
+                user: { select: { id: true, fullName: true, isActive: true, role: true } },
+              },
+            },
+          },
+        });
+        const seen = new Set();
+        for (const wa of hostelAssignments) {
+          const sf = wa.staff;
+          if (!sf || sf.deletedAt || !sf.userId || seen.has(sf.userId)) continue;
+          if (sf.user?.isActive === false) continue;
+          if (sf.isOnDuty === true) {
+            seen.add(sf.userId);
+            onDutyWardens.push(sf);
+          }
+        }
+      } else if (!student.hostelBlockId && tx.staff?.findMany) {
+        const campusWardens = await tx.staff.findMany({
+          where: {
+            deletedAt: null,
+            isOnDuty: true,
+            user: { role: 'WARDEN', isActive: true, deletedAt: null },
+          },
+          select: { id: true, userId: true, isOnDuty: true, user: { select: { id: true, fullName: true } } },
+        });
+        onDutyWardens = campusWardens;
+      }
+
+      const isUnassigned = onDutyWardens.length === 0;
+      const assignedWardenStaffId = onDutyWardens[0]?.id || null;
+      const assignedWardenNote = isUnassigned
+        ? 'No on-duty warden available — escalated to Administrator'
+        : `Notified ${onDutyWardens.length} on-duty warden(s)`;
+
+      const updatedRoutingRecord =
+        isUnassigned || assignedWardenStaffId || assignedWardenNote
+          ? await tx.outpassRequest.update({
+              where: { id: record.id },
+              data: {
+                isUnassigned,
+                assignedWardenStaffId,
+                assignedWardenNote,
+              },
+              include: {
+                hostelBlock: { select: { id: true, code: true, name: true, curfewTime: true } },
+                digitalPass: true,
+                approvals: true,
+                extensions: true,
+              },
+            })
+          : record;
+
+      // Notify student transparently about routing outcome
       await notificationService.createInApp({
         userId,
         eventType: 'OUTPASS_SUBMITTED',
         title: `Outpass ${requestCode} Submitted`,
-        message: isEmergency
-          ? `Your emergency request to ${payload.destination} has been submitted and flagged for priority warden review.`
-          : `Your request to ${payload.destination} has been submitted and is awaiting hostel warden approval.`,
-        metadata: { outpassId: record.id, requestCode, status: initialStatus },
+        message: isUnassigned
+          ? `Your request to ${payload.destination} is submitted. No warden is currently on duty for your hostel — escalated to Administration.`
+          : isEmergency
+            ? `Your emergency request to ${payload.destination} has been sent directly to ${onDutyWardens.length} on-duty warden(s).`
+            : `Your request to ${payload.destination} has been sent directly to ${onDutyWardens.length} on-duty warden(s).`,
+        metadata: { outpassId: record.id, requestCode, status: initialStatus, isUnassigned },
         tx,
       });
 
-      // Notify assigned hostel warden(s) immediately for review
-      if (student.hostelBlockId) {
-        const wardenAssignments = await tx.staffAssignment.findMany({
-          where: { hostelBlockId: student.hostelBlockId, isActive: true },
-          include: { staff: { select: { userId: true } } },
+      if (!isUnassigned) {
+        // Notify ONLY currently on-duty relevant wardens
+        for (const sf of onDutyWardens) {
+          await notificationService.createInApp({
+            userId: sf.userId,
+            eventType: isEmergency ? 'EMERGENCY_REQUEST' : 'WARDEN_APPROVAL_REQUESTED',
+            title: isEmergency
+              ? `Priority Emergency Outpass: ${student.rollNumber}`
+              : `New Outpass Request: ${student.rollNumber}`,
+            message: `${student.user.fullName} submitted a ${payload.category.replace(/_/g, ' ')} to ${payload.destination}.`,
+            metadata: { outpassId: record.id, requestCode, isEmergency },
+            tx,
+          });
+        }
+      } else if (tx.user?.findMany) {
+        // Escalate to all active Administrators when no warden is on duty
+        const admins = await tx.user.findMany({
+          where: { role: 'ADMIN', isActive: true, deletedAt: null },
+          select: { id: true },
         });
-        for (const wa of wardenAssignments) {
-          if (wa.staff?.userId) {
-            await notificationService.createInApp({
-              userId: wa.staff.userId,
-              eventType: isEmergency ? 'EMERGENCY_REQUEST' : 'WARDEN_APPROVAL_REQUESTED',
-              title: isEmergency
-                ? `Priority Emergency Outpass: ${student.rollNumber}`
-                : `New Outpass Request: ${student.rollNumber}`,
-              message: `${student.user.fullName} submitted a ${payload.category.replace(/_/g, ' ')} to ${payload.destination}.`,
-              metadata: { outpassId: record.id, requestCode, isEmergency },
-              tx,
-            });
-          }
+        for (const admin of admins) {
+          await notificationService.createInApp({
+            userId: admin.id,
+            eventType: 'WARDEN_UNAVAILABLE_ESCALATION',
+            title: `Unassigned Outpass Alert: ${student.rollNumber}`,
+            message: `No on-duty warden available for ${student.hostelBlock?.code || 'campus'}. Request ${requestCode} (${student.user.fullName}) requires assignment or attention.`,
+            metadata: {
+              outpassId: record.id,
+              requestCode,
+              hostelCode: student.hostelBlock?.code || null,
+              isEmergency,
+            },
+            tx,
+          });
         }
       }
 
       await auditService.log({
         actorUserId: userId,
         actorRole: 'STUDENT',
-        action: isEmergency ? 'OUTPASS_EMERGENCY_SUBMITTED' : 'OUTPASS_SUBMITTED',
+        action: isUnassigned
+          ? 'OUTPASS_UNASSIGNED_ESCALATION'
+          : isEmergency
+            ? 'OUTPASS_EMERGENCY_SUBMITTED'
+            : 'OUTPASS_SUBMITTED',
         entityType: 'OUTPASS_REQUEST',
         entityId: record.id,
         newValues: {
@@ -292,6 +379,8 @@ function createOutpassService(prisma, auditService, notificationService) {
           departureAt: departureAt.toISOString(),
           expectedReturnAt: expectedReturnAt.toISOString(),
           status: initialStatus,
+          isUnassigned,
+          notifiedOnDutyWardens: onDutyWardens.length,
           hasIdCardFront: Boolean(payload.idCardFrontUrl),
           hasIdCardBack: Boolean(payload.idCardBackUrl),
         },
@@ -299,7 +388,7 @@ function createOutpassService(prisma, auditService, notificationService) {
         tx,
       });
 
-      return record;
+      return updatedRoutingRecord;
     });
 
     const formatted = formatOutpassSummary(created);

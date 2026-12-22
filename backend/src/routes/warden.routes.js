@@ -6,6 +6,7 @@ const {
   wardenDecisionSchema,
   wardenExtensionDecisionSchema,
   wardenReportQuerySchema,
+  wardenDutyUpdateSchema,
 } = require('../validators/warden.validators');
 
 function createWardenRouter({ controller, wardenController, authenticate, requireRoles }) {
@@ -13,6 +14,8 @@ function createWardenRouter({ controller, wardenController, authenticate, requir
   router.use(authenticate, requireRoles('WARDEN'));
   router.get('/dashboard', controller.wardenDashboard);
   if (wardenController) {
+    router.get('/duty', wardenController.getDutyStatus);
+    router.patch('/duty', validate(wardenDutyUpdateSchema), wardenController.updateDutyStatus);
     router.get('/requests', validate(wardenRequestsQuerySchema, 'query'), wardenController.listRequests);
     router.get('/requests/:id', validate(uuidParamSchema, 'params'), wardenController.getRequestById);
     router.post(

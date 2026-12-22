@@ -11,6 +11,7 @@ import {
   BarChart3,
 } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
+import { WardenDutyCard } from '../../components/warden/WardenDutyCard';
 import { Alert, Badge, EmptyState, Spinner, StatCard } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
 import { formatCategoryLabel, formatDateTimeIST, getStatusMeta } from '../../lib/format';
@@ -76,6 +77,8 @@ export function WardenDashboardPage() {
         </div>
       ) : data ? (
         <div className="space-y-6">
+          <WardenDutyCard />
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
             <StatCard label="Total Students" value={summary.totalStudents} icon={Users} />
             <Link to="/warden/pending" className="block hover:opacity-95 transition-opacity">
@@ -164,6 +167,11 @@ export function WardenDashboardPage() {
                             {req.isEmergency && (
                               <Badge tone="danger" className="ml-2">
                                 Emergency
+                              </Badge>
+                            )}
+                            {req.isUnassigned && (
+                              <Badge tone="warning" className="ml-2">
+                                Unassigned
                               </Badge>
                             )}
                           </td>

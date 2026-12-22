@@ -322,17 +322,36 @@ model Staff {
   employeeCode String    @unique @map("employee_code") @db.VarChar(40)
   designation  String    @db.VarChar(120)
   department   String?   @db.VarChar(120)
-  shiftInfo    String?   @map("shift_info") @db.VarChar(100)
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
-  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(3)
+  shiftInfo     String?   @map("shift_info") @db.VarChar(100)
+  isOnDuty      Boolean   @default(false) @map("is_on_duty")
+  dutyUpdatedAt DateTime? @map("duty_updated_at") @db.Timestamptz(3)
+  dutyNote      String?   @map("duty_note") @db.VarChar(200)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(3)
 
   user         User              @relation(fields: [userId], references: [id], onDelete: Restrict)
   assignments  StaffAssignment[]
+  dutyLogs     WardenDutyLog[]
   movementLogs MovementLog[]     @relation("ScannedByStaff")
 
+  @@index([isOnDuty, deletedAt])
   @@index([deletedAt])
   @@map("staff")
+}
+
+model WardenDutyLog {
+  id              String   @id @default(uuid()) @db.Uuid
+  staffId         String   @map("staff_id") @db.Uuid
+  isOnDuty        Boolean  @map("is_on_duty")
+  note            String?  @db.VarChar(200)
+  changedByUserId String?  @map("changed_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  staff Staff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([staffId, createdAt])
+  @@map("warden_duty_logs")
 }
 
 model StaffAssignment {
@@ -374,8 +393,11 @@ model OutpassRequest {
   remarks            String?
   status             OutpassStatus   @default(DRAFT)
   isEmergency        Boolean         @default(false) @map("is_emergency")
-  emergencyOverride  Boolean         @default(false) @map("emergency_override")
-  parentDeadlineAt   DateTime?       @map("parent_deadline_at") @db.Timestamptz(3)
+  emergencyOverride     Boolean         @default(false) @map("emergency_override")
+  isUnassigned          Boolean         @default(false) @map("is_unassigned")
+  assignedWardenStaffId String?         @map("assigned_warden_staff_id") @db.Uuid
+  assignedWardenNote    String?         @map("assigned_warden_note") @db.VarChar(255)
+  parentDeadlineAt      DateTime?       @map("parent_deadline_at") @db.Timestamptz(3)
   parentRespondedAt  DateTime?       @map("parent_responded_at") @db.Timestamptz(3)
   wardenRespondedAt  DateTime?       @map("warden_responded_at") @db.Timestamptz(3)
   cancelledAt        DateTime?       @map("cancelled_at") @db.Timestamptz(3)
@@ -400,6 +422,7 @@ model OutpassRequest {
   @@index([status, expectedReturnAt])
   @@index([status, parentDeadlineAt])
   @@index([isEmergency, status])
+  @@index([isUnassigned, status])
   @@index([deletedAt])
   @@map("outpass_requests")
 }
