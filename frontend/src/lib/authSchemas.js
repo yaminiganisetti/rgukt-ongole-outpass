@@ -64,14 +64,13 @@ export const registerStudentSchema = z
       .regex(STUDENT_EMAIL_REGEX, 'Use your official college email: studentid@rguktong.ac.in'),
     academicYear: z.enum(ACADEMIC_YEAR_OPTIONS, { errorMap: () => ({ message: 'Select your year' }) }),
     gender: z.enum(['MALE', 'FEMALE'], { errorMap: () => ({ message: 'Select your gender' }) }),
-    hostelBlockId: z.string().optional().or(z.literal('')),
-    roomNumber: z.string().trim().max(20, 'Room number is too long').optional().or(z.literal('')),
+    hostelBlockId: z.string().trim().min(1, 'Select your hostel block'),
+    roomNumber: z.string().trim().min(1, 'Enter your hostel room number').max(20, 'Room number is too long'),
     emergencyContact: z
       .string()
       .trim()
-      .regex(PHONE_REGEX, 'Enter a valid 10-digit phone number')
-      .optional()
-      .or(z.literal('')),
+      .min(1, 'Parent phone number is required')
+      .regex(PHONE_REGEX, 'Enter a valid 10-digit phone number'),
     password: passwordPolicy,
     confirmPassword: z.string().min(1, 'Confirm your password'),
   })

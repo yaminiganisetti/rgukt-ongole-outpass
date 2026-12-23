@@ -493,13 +493,14 @@ export function LoginPage() {
                 >
                   <div>
                     <label htmlFor="staffFullName" className="block text-xs font-semibold text-slate-700 mb-1">
-                      Full Name
+                      Full Name <span className="text-brand-700">*</span>
                     </label>
                     <div className="relative">
                       <User className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         id="staffFullName"
                         type="text"
+                        required
                         placeholder="Your full name"
                         className="input-field pl-10 py-2"
                         {...staffRegisterForm.register('fullName')}
@@ -514,13 +515,14 @@ export function LoginPage() {
 
                   <div>
                     <label htmlFor="staffEmail" className="block text-xs font-semibold text-slate-700 mb-1">
-                      Email
+                      Email <span className="text-brand-700">*</span>
                     </label>
                     <div className="relative">
                       <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         id="staffEmail"
                         type="email"
+                        required
                         placeholder="you@example.com"
                         className="input-field pl-10 py-2"
                         {...staffRegisterForm.register('email')}
@@ -535,13 +537,14 @@ export function LoginPage() {
 
                   <div>
                     <label htmlFor="staffPhone" className="block text-xs font-semibold text-slate-700 mb-1">
-                      Phone Number
+                      Phone Number <span className="text-brand-700">*</span>
                     </label>
                     <div className="relative">
                       <Phone className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         id="staffPhone"
                         type="tel"
+                        required
                         placeholder="10-digit number"
                         className="input-field pl-10 py-2"
                         {...staffRegisterForm.register('phone')}
@@ -557,12 +560,13 @@ export function LoginPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label htmlFor="staffPassword" className="block text-xs font-semibold text-slate-700 mb-1">
-                        Password
+                        Password <span className="text-brand-700">*</span>
                       </label>
                       <div className="relative">
                         <input
                           id="staffPassword"
                           type={showRegPassword ? 'text' : 'password'}
+                          required
                           placeholder="Strong password"
                           className="input-field py-2 pr-10"
                           {...staffRegisterForm.register('password')}
@@ -585,12 +589,13 @@ export function LoginPage() {
 
                     <div>
                       <label htmlFor="staffConfirmPassword" className="block text-xs font-semibold text-slate-700 mb-1">
-                        Confirm Password
+                        Confirm Password <span className="text-brand-700">*</span>
                       </label>
                       <div className="relative">
                         <input
                           id="staffConfirmPassword"
                           type={showConfirmPassword ? 'text' : 'password'}
+                          required
                           placeholder="Re-enter password"
                           className="input-field py-2 pr-10"
                           {...staffRegisterForm.register('confirmPassword')}
@@ -636,13 +641,14 @@ export function LoginPage() {
               <form onSubmit={registerForm.handleSubmit(onRegisterSubmit)} className="space-y-3.5" noValidate>
                 <div>
                   <label htmlFor="fullName" className="block text-xs font-semibold text-slate-700 mb-1">
-                    Full Name
+                    Full Name <span className="text-brand-700">*</span>
                   </label>
                   <div className="relative">
                     <User className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       id="fullName"
                       type="text"
+                      required
                       placeholder="Your full name"
                       className="input-field pl-10 py-2"
                       {...registerForm.register('fullName')}
@@ -656,13 +662,14 @@ export function LoginPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label htmlFor="rollNumber" className="block text-xs font-semibold text-slate-700 mb-1">
-                      College ID
+                      College ID <span className="text-brand-700">*</span>
                     </label>
                     <div className="relative">
                       <GraduationCap className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         id="rollNumber"
                         type="text"
+                        required
                         placeholder="O220001"
                         className="input-field pl-10 py-2 uppercase"
                         {...registerForm.register('rollNumber')}
@@ -675,10 +682,11 @@ export function LoginPage() {
 
                   <div>
                     <label htmlFor="academicYear" className="block text-xs font-semibold text-slate-700 mb-1">
-                      Year
+                      Year <span className="text-brand-700">*</span>
                     </label>
                     <select
                       id="academicYear"
+                      required
                       className="input-field py-2"
                       {...registerForm.register('academicYear')}
                     >
@@ -697,26 +705,31 @@ export function LoginPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label htmlFor="gender" className="block text-xs font-semibold text-slate-700 mb-1">
-                      Gender
+                      Gender <span className="text-brand-700">*</span>
                     </label>
                     <select
                       id="gender"
+                      required
                       className="input-field py-2"
                       {...registerForm.register('gender')}
                     >
                       <option value="MALE">Male</option>
                       <option value="FEMALE">Female</option>
                     </select>
+                    {registerForm.formState.errors.gender && (
+                      <p className="mt-1 text-xs text-brand-700">{registerForm.formState.errors.gender.message}</p>
+                    )}
                   </div>
 
                   <div>
                     <label htmlFor="hostelBlockId" className="block text-xs font-semibold text-slate-700 mb-1">
-                      Hostel Block
+                      Hostel Block <span className="text-brand-700">*</span>
                     </label>
                     <div className="relative">
                       <Building2 className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <select
                         id="hostelBlockId"
+                        required
                         className="input-field pl-9 py-2"
                         {...registerForm.register('hostelBlockId')}
                       >
@@ -728,15 +741,19 @@ export function LoginPage() {
                         ))}
                       </select>
                     </div>
+                    {registerForm.formState.errors.hostelBlockId && (
+                      <p className="mt-1 text-xs text-brand-700">{registerForm.formState.errors.hostelBlockId.message}</p>
+                    )}
                   </div>
 
                   <div>
                     <label htmlFor="roomNumber" className="block text-xs font-semibold text-slate-700 mb-1">
-                      Hostel Room
+                      Hostel Room <span className="text-brand-700">*</span>
                     </label>
                     <input
                       id="roomNumber"
                       type="text"
+                      required
                       placeholder="e.g. 204"
                       className="input-field py-2 uppercase"
                       {...registerForm.register('roomNumber')}
@@ -750,13 +767,14 @@ export function LoginPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label htmlFor="emergencyContact" className="block text-xs font-semibold text-slate-700 mb-1">
-                      Parent Phone
+                      Parent Phone <span className="text-brand-700">*</span>
                     </label>
                     <div className="relative">
                       <Phone className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         id="emergencyContact"
                         type="tel"
+                        required
                         placeholder="10-digit number"
                         className="input-field pl-10 py-2"
                         {...registerForm.register('emergencyContact')}
@@ -975,12 +993,13 @@ export function LoginPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label htmlFor="regPassword" className="block text-xs font-semibold text-slate-700 mb-1">
-                      Password
+                      Password <span className="text-brand-700">*</span>
                     </label>
                     <div className="relative">
                       <input
                         id="regPassword"
                         type={showRegPassword ? 'text' : 'password'}
+                        required
                         placeholder="Strong password"
                         className="input-field py-2 pr-10"
                         {...registerForm.register('password')}
@@ -1001,12 +1020,13 @@ export function LoginPage() {
 
                   <div>
                     <label htmlFor="confirmPassword" className="block text-xs font-semibold text-slate-700 mb-1">
-                      Confirm Password
+                      Confirm Password <span className="text-brand-700">*</span>
                     </label>
                     <div className="relative">
                       <input
                         id="confirmPassword"
                         type={showConfirmPassword ? 'text' : 'password'}
+                        required
                         placeholder="Re-enter password"
                         className="input-field py-2 pr-10"
                         {...registerForm.register('confirmPassword')}

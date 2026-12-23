@@ -4,6 +4,7 @@
 // on undertaking letters are extracted cleanly without misreads.
 
 let workerPromise = null;
+let digitWorkerPromise = null;
 
 async function getOcrWorker() {
   if (!workerPromise) {
@@ -20,6 +21,31 @@ async function getOcrWorker() {
     return await workerPromise;
   } catch (err) {
     workerPromise = null;
+    throw err;
+  }
+}
+
+/**
+ * Dedicated numeric-only Tesseract worker (PSM 7 = single line, digits/+/- only).
+ * Used to re-read cropped phone line bounding boxes so letters never replace digits.
+ */
+async function getDigitWorker() {
+  if (!digitWorkerPromise) {
+    digitWorkerPromise = (async () => {
+      const { createWorker } = await import('tesseract.js');
+      const worker = await createWorker('eng');
+      await worker.setParameters({
+        tessedit_char_whitelist: '0123456789+- ',
+        tessedit_pageseg_mode: '7',
+        preserve_interword_spaces: '1',
+      });
+      return worker;
+    })();
+  }
+  try {
+    return await digitWorkerPromise;
+  } catch (err) {
+    digitWorkerPromise = null;
     throw err;
   }
 }
@@ -242,27 +268,39 @@ function normalizeTextForPhoneScan(rawText) {
 }
 
 /**
+ * Masks 12-digit Aadhaar numbers, dates, and 11+ digit non-Indian runs so no
+ * 10-digit slice is ever mistakenly extracted from inside another identifier.
+ */
+function maskNonPhoneNumbers(text) {
+  return String(text || '')
+    // 12-digit Aadhaar patterns like 1234 5678 9012 or 1234-5678-9012
+    .replace(/(?<![0-9])\d{4}[\s\-]+\d{4}[\s\-]+\d{4}(?![0-9])/g, (m) => ' '.repeat(m.length))
+    // Dates like 12/05/2006 or 12-05-2006
+    .replace(/(?<![0-9])\d{1,2}[/-]\d{1,2}[/-]\d{2,4}(?![0-9])/g, (m) => ' '.repeat(m.length))
+    // Contiguous 13+ digit runs (bank/ticket/account numbers)
+    .replace(/(?<![0-9])\d{13,}(?![0-9])/g, (m) => ' '.repeat(m.length));
+}
+
+/**
  * Repairs common single-character OCR lookalikes (O->0, l/I->1, S->5, B->8, Z->2, G->6)
- * strictly inside numeric-looking runs on labeled phone lines so printed/handwritten
- * mobile numbers recover cleanly without inventing digits.
+ * strictly inside numeric-looking runs on labeled phone lines when at least 8 real digits
+ * are already present, preventing aggressive guessing or misplaced digits.
  */
 function repairPhoneLineText(lineText) {
   if (!PARENT_LABEL_REGEX.test(lineText) && !GENERIC_PHONE_LABEL_REGEX.test(lineText)) {
     return lineText;
   }
-  return lineText.replace(/(?<!\w)[\dOlISBZqGD|][\dOlISBZqGD|\s\-./()]{8,16}(?!\w)/g, (run) => {
+  return lineText.replace(/(?<!\w)[\dOlISBZ|G][\dOlISBZ|G\s\-./()]{8,16}(?!\w)/g, (run) => {
     const digitCount = (run.match(/\d/g) || []).length;
     const repaired = run
-      .replace(/[OoD]/g, '0')
+      .replace(/[Oo]/g, '0')
       .replace(/[lI|]/g, '1')
       .replace(/[Ss]/g, '5')
       .replace(/B/g, '8')
       .replace(/Z/g, '2')
-      .replace(/G/g, '6')
-      .replace(/q/g, '9');
+      .replace(/G/g, '6');
     const cleanDigits = repaired.replace(/\D/g, '');
-    // Only apply repair when most characters were already real digits (>= 7) and final length is 10-12
-    if (digitCount >= 7 && cleanDigits.length >= 10 && cleanDigits.length <= 12) {
+    if (digitCount >= 8 && cleanDigits.length >= 10 && cleanDigits.length <= 12) {
       return repaired;
     }
     return run;
@@ -292,7 +330,7 @@ function hammingDistance(a, b) {
  */
 export function extractIndianPhonesFromText(rawText) {
   if (!rawText) return [];
-  const text = normalizeTextForPhoneScan(rawText);
+  const text = maskNonPhoneNumbers(normalizeTextForPhoneScan(rawText));
   const found = [];
   const seen = new Set();
 
@@ -311,115 +349,369 @@ export function extractIndianPhonesFromText(rawText) {
 }
 
 /**
- * Extracts scored candidates per line from Tesseract recognition output.
+ * Extracts scored candidates per line from Tesseract recognition output,
+ * returning both candidate matches and bounding boxes for digit-only re-reads.
  */
-function extractLineCandidates(ocrData, passIndex) {
+function extractLineCandidates(ocrData, passIndex, { canvasSize = null, origSize = null, cropOffsetY = 0 } = {}) {
   const candidates = [];
+  const lineBoxes = [];
   const lines = Array.isArray(ocrData?.lines) && ocrData.lines.length > 0
-    ? ocrData.lines.map((l) => ({ text: l.text || '', confidence: Number(l.confidence) || 0 }))
+    ? ocrData.lines.map((l) => ({
+        text: l.text || '',
+        confidence: Number(l.confidence) || 0,
+        bbox: l.bbox || null,
+        words: Array.isArray(l.words) ? l.words : [],
+      }))
     : String(ocrData?.text || '')
         .split(/\r?\n/)
-        .map((text) => ({ text, confidence: Number(ocrData?.confidence) || 0 }));
+        .map((text) => ({ text, confidence: Number(ocrData?.confidence) || 0, bbox: null, words: [] }));
 
   for (let idx = 0; idx < lines.length; idx += 1) {
-    const lineText = repairPhoneLineText(normalizeTextForPhoneScan(lines[idx].text));
+    const rawLine = normalizeTextForPhoneScan(lines[idx].text);
+    const lineText = maskNonPhoneNumbers(repairPhoneLineText(rawLine));
     const prev1 = idx > 0 ? normalizeTextForPhoneScan(lines[idx - 1].text) : '';
     const prev2 = idx > 1 ? normalizeTextForPhoneScan(lines[idx - 2].text) : '';
     const conf = lines[idx].confidence;
 
+    const isParentLine =
+      PARENT_LABEL_REGEX.test(rawLine) ||
+      PARENT_LABEL_REGEX.test(prev1) ||
+      PARENT_LABEL_REGEX.test(prev2);
+    const isPhoneLine =
+      GENERIC_PHONE_LABEL_REGEX.test(rawLine) ||
+      GENERIC_PHONE_LABEL_REGEX.test(prev1);
+    const isExcludedLine = EXCLUDE_LINE_REGEX.test(rawLine) && !PARENT_LABEL_REGEX.test(rawLine);
+
     PHONE_PATTERN.lastIndex = 0;
     let match;
+    let foundInLine = false;
     while ((match = PHONE_PATTERN.exec(lineText)) !== null) {
       const core = match[1].replace(/\D/g, '');
       if (core.length !== 10 || !isValidIndianMobile(core)) continue;
-
-      const isParentLine =
-        PARENT_LABEL_REGEX.test(lineText) ||
-        PARENT_LABEL_REGEX.test(prev1) ||
-        PARENT_LABEL_REGEX.test(prev2);
-      const isPhoneLine =
-        GENERIC_PHONE_LABEL_REGEX.test(lineText) ||
-        GENERIC_PHONE_LABEL_REGEX.test(prev1);
-      const isExcludedLine = EXCLUDE_LINE_REGEX.test(lineText) && !PARENT_LABEL_REGEX.test(lineText);
-
+      foundInLine = true;
       candidates.push({
         phone: core,
         confidence: conf,
         passIndex,
+        isDigitPass: false,
+        orderIndex: idx,
+        boxKey: `L${idx}`,
         isParentLine,
         isPhoneLine,
         isExcludedLine,
       });
     }
+
+    // Also queue lines with a valid bbox that either matched a phone OR look like a
+    // labeled phone line with >= 7 digits so the digit-only worker can verify/rescue them.
+    const rawDigits = (rawLine.match(/\d/g) || []).length;
+    const shouldCrop =
+      lines[idx].bbox &&
+      canvasSize &&
+      origSize &&
+      (foundInLine || ((isParentLine || isPhoneLine) && !isExcludedLine && rawDigits >= 7));
+
+    if (shouldCrop) {
+      // Tighten bbox around numeric words when available so labels don't confuse digit-only OCR
+      let targetBox = lines[idx].bbox;
+      const numericWords = lines[idx].words.filter((w) => {
+        const t = String(w?.text || '');
+        return w?.bbox && (/[\d+]/.test(t) && ((t.match(/\d/g) || []).length >= 2 || t.includes('+')));
+      });
+      if (numericWords.length > 0) {
+        const nx0 = Math.min(...numericWords.map((w) => w.bbox.x0));
+        const ny0 = Math.min(...numericWords.map((w) => w.bbox.y0));
+        const nx1 = Math.max(...numericWords.map((w) => w.bbox.x1));
+        const ny1 = Math.max(...numericWords.map((w) => w.bbox.y1));
+        const joinedDigits = numericWords.map((w) => (w.text || '').replace(/\D/g, '')).join('');
+        if (joinedDigits.length >= 8 && joinedDigits.length <= 15 && nx1 > nx0 && ny1 > ny0) {
+          targetBox = { x0: nx0, y0: ny0, x1: nx1, y1: ny1 };
+        }
+      }
+
+      const sx = origSize.width / canvasSize.width;
+      const sy = origSize.height / canvasSize.height;
+      const mapped = {
+        x0: Math.max(0, Math.floor(targetBox.x0 * sx)),
+        y0: Math.max(0, Math.floor(cropOffsetY + targetBox.y0 * sy)),
+        x1: Math.min(origSize.width, Math.ceil(targetBox.x1 * sx)),
+        y1: Math.min(origSize.height, Math.ceil(cropOffsetY + targetBox.y1 * sy)),
+      };
+      if (mapped.x1 - mapped.x0 >= 24 && mapped.y1 - mapped.y0 >= 8) {
+        lineBoxes.push({
+          bbox: mapped,
+          orderIndex: idx,
+          isParentLine,
+          isPhoneLine,
+          isExcludedLine,
+        });
+      }
+    }
   }
-  return candidates;
+  return { candidates, lineBoxes };
 }
 
 /**
- * Aggregates candidates across OCR passes using consensus scoring and
- * prunes 1-digit OCR error twins when a higher-confidence match exists.
+ * Generates 3 crisp cropped variants of a phone line region from the original image:
+ *   0: grayscale contrast-stretched
+ *   1: Otsu binary (black-on-white)
+ *   2: gamma-darkened grayscale (sharpens thin/faint digits)
  */
-function rankAndDedupeCandidates(allCandidates, { parentOnly = false } = {}) {
+function buildDigitCropCanvases(img, bbox) {
+  const origW = img.naturalWidth || img.width;
+  const origH = img.naturalHeight || img.height;
+  const rawW = bbox.x1 - bbox.x0;
+  const rawH = bbox.y1 - bbox.y0;
+  const padX = Math.max(12, Math.round(rawH * 0.7));
+  const padY = Math.max(8, Math.round(rawH * 0.45));
+
+  const sx = Math.max(0, bbox.x0 - padX);
+  const sy = Math.max(0, bbox.y0 - padY);
+  const ex = Math.min(origW, bbox.x1 + padX);
+  const ey = Math.min(origH, bbox.y1 + padY);
+  const sw = Math.max(1, ex - sx);
+  const sh = Math.max(1, ey - sy);
+
+  // Target ~84px text line height for Tesseract single-line digit recognition
+  const scale = Math.max(1, Math.min(4, 84 / Math.max(10, rawH)));
+  const w = Math.max(1, Math.round(sw * scale));
+  const h = Math.max(1, Math.round(sh * scale));
+
+  const makeBase = () => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, w, h);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+    return { c, ctx };
+  };
+
+  const stretch = makeBase();
+  const binary = makeBase();
+  const gamma = makeBase();
+
+  try {
+    const imgData = stretch.ctx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+    const total = w * h;
+    const gray = new Uint8Array(total);
+    const hist = new Uint32Array(256);
+
+    for (let i = 0, p = 0; i < d.length; i += 4, p += 1) {
+      const g = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+      gray[p] = g;
+      hist[g] += 1;
+    }
+
+    let cum = 0;
+    let lo = 0;
+    let hi = 255;
+    for (let v = 0; v < 256; v += 1) {
+      cum += hist[v];
+      if (cum >= total * 0.02) { lo = v; break; }
+    }
+    cum = 0;
+    for (let v = 255; v >= 0; v -= 1) {
+      cum += hist[v];
+      if (total - cum <= total * 0.98) { hi = v; break; }
+    }
+    const span = Math.max(20, hi - lo);
+    const threshold = computeOtsuThreshold(gray);
+
+    const bData = binary.ctx.createImageData(w, h);
+    const gData = gamma.ctx.createImageData(w, h);
+    for (let i = 0, p = 0; i < d.length; i += 4, p += 1) {
+      const st = Math.max(0, Math.min(255, Math.round(((gray[p] - lo) * 255) / span)));
+      d[i] = st; d[i + 1] = st; d[i + 2] = st;
+
+      const bw = gray[p] > threshold ? 255 : 0;
+      bData.data[i] = bw; bData.data[i + 1] = bw; bData.data[i + 2] = bw; bData.data[i + 3] = 255;
+
+      const gm = Math.max(0, Math.min(255, Math.round(Math.pow(st / 255, 1.5) * 255)));
+      gData.data[i] = gm; gData.data[i + 1] = gm; gData.data[i + 2] = gm; gData.data[i + 3] = 255;
+    }
+    stretch.ctx.putImageData(imgData, 0, 0);
+    binary.ctx.putImageData(bData, 0, 0);
+    gamma.ctx.putImageData(gData, 0, 0);
+  } catch {
+    return [stretch.c];
+  }
+
+  return [stretch.c, binary.c, gamma.c];
+}
+
+/** Deduplicates overlapping bounding boxes from multiple full-page passes. */
+function dedupeLineBoxes(boxes) {
+  const unique = [];
+  for (const box of boxes) {
+    const overlap = unique.find((u) => {
+      const xO = Math.max(0, Math.min(u.bbox.x1, box.bbox.x1) - Math.max(u.bbox.x0, box.bbox.x0));
+      const yO = Math.max(0, Math.min(u.bbox.y1, box.bbox.y1) - Math.max(u.bbox.y0, box.bbox.y0));
+      const areaMin = Math.min(
+        (u.bbox.x1 - u.bbox.x0) * (u.bbox.y1 - u.bbox.y0),
+        (box.bbox.x1 - box.bbox.x0) * (box.bbox.y1 - box.bbox.y0)
+      );
+      return areaMin > 0 && (xO * yO) / areaMin > 0.45;
+    });
+    if (overlap) {
+      overlap.isParentLine = overlap.isParentLine || box.isParentLine;
+      overlap.isPhoneLine = overlap.isPhoneLine || box.isPhoneLine;
+      overlap.isExcludedLine = overlap.isExcludedLine && box.isExcludedLine;
+    } else {
+      unique.push({ ...box });
+    }
+  }
+  // Prefer parent-labeled lines first and cap to 10 crops so scanning stays fast
+  return unique
+    .sort((a, b) => Number(b.isParentLine) - Number(a.isParentLine) || a.orderIndex - b.orderIndex)
+    .slice(0, 10);
+}
+
+/**
+ * Re-reads every detected phone line bounding box using the digit-only Tesseract worker
+ * across 3 independent preprocessed crops to lock in exact digits without letter misreads.
+ */
+async function verifyBoxesWithDigitWorker(img, rawBoxes, startPassIndex = 10) {
+  const boxes = dedupeLineBoxes(rawBoxes);
+  if (!img || boxes.length === 0) return [];
+
+  let digitWorker = null;
+  try {
+    digitWorker = await getDigitWorker();
+  } catch {
+    return [];
+  }
+
+  const verifiedCandidates = [];
+  for (let bIdx = 0; bIdx < boxes.length; bIdx += 1) {
+    const box = boxes[bIdx];
+    const crops = buildDigitCropCanvases(img, box.bbox);
+    for (let cIdx = 0; cIdx < crops.length; cIdx += 1) {
+      try {
+        const res = await digitWorker.recognize(crops[cIdx]);
+        const text = maskNonPhoneNumbers(normalizeTextForPhoneScan(res?.data?.text || ''));
+        const conf = Number(res?.data?.confidence) || 0;
+        const found = extractIndianPhonesFromText(text);
+        for (const phone of found) {
+          verifiedCandidates.push({
+            phone,
+            confidence: conf,
+            passIndex: startPassIndex + cIdx,
+            isDigitPass: true,
+            orderIndex: box.orderIndex,
+            boxKey: `B${bIdx}`,
+            isParentLine: box.isParentLine,
+            isPhoneLine: box.isPhoneLine,
+            isExcludedLine: box.isExcludedLine,
+          });
+        }
+      } catch {
+        // Skip failed single crop
+      }
+    }
+  }
+  return verifiedCandidates;
+}
+
+/**
+ * Aggregates candidates across full-page & digit-only cropped OCR passes using
+ * weighted consensus scoring, same-box deduplication, and 1-digit twin pruning.
+ */
+function rankAndDedupeCandidates(allCandidates, { parentOnly = false, minSinglePassConf = 0 } = {}) {
   const map = new Map();
 
   for (const c of allCandidates) {
     const entry = map.get(c.phone) || {
       phone: c.phone,
-      passes: new Set(),
+      fullPasses: new Set(),
+      digitPasses: new Set(),
+      allPasses: new Set(),
+      boxKeys: new Set(),
       maxConf: 0,
       confSum: 0,
       count: 0,
+      minOrderIndex: c.orderIndex ?? 999,
       parentHits: 0,
       phoneHits: 0,
       excludedHits: 0,
     };
-    entry.passes.add(c.passIndex);
+    entry.allPasses.add(c.passIndex);
+    if (c.isDigitPass) entry.digitPasses.add(c.passIndex);
+    else entry.fullPasses.add(c.passIndex);
+    if (c.boxKey) entry.boxKeys.add(c.boxKey);
     entry.maxConf = Math.max(entry.maxConf, c.confidence);
     entry.confSum += c.confidence;
     entry.count += 1;
+    if (c.orderIndex !== undefined) entry.minOrderIndex = Math.min(entry.minOrderIndex, c.orderIndex);
     if (c.isParentLine) entry.parentHits += 1;
     if (c.isPhoneLine) entry.phoneHits += 1;
     if (c.isExcludedLine) entry.excludedHits += 1;
     map.set(c.phone, entry);
   }
 
-  let items = [...map.values()].map((e) => {
+  const items = [...map.values()].map((e) => {
     const avgConf = e.confSum / e.count;
     let score = avgConf;
-    // Huge consensus bonus when both OCR passes agree on the exact same 10 digits
-    if (e.passes.size >= 2) score += 80;
+    // Strong bonus when multiple full-page passes agree
+    if (e.fullPasses.size >= 2) score += 80;
+    // Even stronger bonus for agreeing digit-only cropped reads (no letter-substitution errors)
+    score += e.digitPasses.size * 55;
     if (e.parentHits > 0) score += 120;
     else if (e.phoneHits > 0) score += 45;
-    if (e.excludedHits > 0 && e.parentHits === 0) score -= 70;
+    if (e.excludedHits > 0 && e.parentHits === 0) score -= 80;
     return { ...e, avgConf, score };
   });
 
-  // Sort best first
-  items.sort((a, b) => b.score - a.score || b.passes.size - a.passes.size || b.maxConf - a.maxConf);
+  // Sort best consensus first
+  items.sort(
+    (a, b) =>
+      b.score - a.score ||
+      b.digitPasses.size - a.digitPasses.size ||
+      b.allPasses.size - a.allPasses.size ||
+      b.maxConf - a.maxConf
+  );
 
-  // Prune 1-digit OCR corruption twins: if a candidate differs by only 1 digit
-  // from a strictly stronger/consensus candidate, discard the noisy copy.
+  // Prune weaker 1-digit OCR error twins and weaker reads from the exact same cropped box
   const pruned = [];
   for (const cand of items) {
-    const hasStrongerTwin = pruned.some(
-      (kept) =>
-        hammingDistance(kept.phone, cand.phone) === 1 &&
-        (kept.passes.size > cand.passes.size || kept.score > cand.score + 10)
-    );
+    const hasStrongerTwin = pruned.some((kept) => {
+      const dist = hammingDistance(kept.phone, cand.phone);
+      const sharesDigitBox =
+        cand.digitPasses.size > 0 &&
+        kept.digitPasses.size > 0 &&
+        [...cand.boxKeys].some((k) => k.startsWith('B') && kept.boxKeys.has(k));
+      if (dist === 1 && (kept.allPasses.size >= cand.allPasses.size || kept.score > cand.score + 5)) {
+        return true;
+      }
+      if (sharesDigitBox && dist <= 3 && kept.score >= cand.score) {
+        return true;
+      }
+      return false;
+    });
     if (!hasStrongerTwin) {
       pruned.push(cand);
     }
   }
 
   if (parentOnly) {
-    // Prefer explicitly parent-labeled or non-excluded mobile numbers on ID back
     const nonExcluded = pruned.filter((c) => c.excludedHits === 0 || c.parentHits > 0);
     const chosen = nonExcluded[0] || pruned[0];
-    return chosen ? [chosen.phone] : [];
+    if (!chosen) return [];
+    // Refuse low-confidence single-pass guesses so a wrong digit is never stored
+    if (minSinglePassConf > 0 && chosen.allPasses.size === 1 && chosen.maxConf < minSinglePassConf) {
+      return [];
+    }
+    return [chosen.phone];
   }
 
-  // Undertaking letter: return all verified unique mobile numbers (max 20)
-  return pruned.map((c) => c.phone).slice(0, 20);
+  // Undertaking letter: keep verified unique numbers in top-to-bottom reading order
+  const selected = pruned.slice(0, 20);
+  selected.sort((a, b) => a.minOrderIndex - b.minOrderIndex);
+  return selected.map((c) => c.phone);
 }
 
 const AADHAAR_DOC_REGEX = /\b(government\s+of\s+india|unique\s+identification|uidai|mera\s+aadhaar|aadhaar\s+no|aadhar\s+no)\b/i;
@@ -610,43 +902,65 @@ export async function verifyAndScanIdCard(source, side = 'front', expectedRollNu
   }
 
   const { canvases, img } = await prepareOcrBundle(source);
+  const origSize = img ? { width: img.naturalWidth || img.width, height: img.naturalHeight || img.height } : null;
   const worker = await getOcrWorker();
   const texts = [];
   const candidates = [];
+  const lineBoxes = [];
 
   for (let i = 0; i < canvases.length; i += 1) {
     const result = await worker.recognize(canvases[i]);
     const text = result?.data?.text || '';
     texts.push(text);
     if (side === 'back') {
-      candidates.push(...extractLineCandidates(result?.data, i));
+      const extracted = extractLineCandidates(result?.data, i, {
+        canvasSize: { width: canvases[i].width, height: canvases[i].height },
+        origSize,
+        cropOffsetY: 0,
+      });
+      candidates.push(...extracted.candidates);
+      lineBoxes.push(...extracted.lineBoxes);
     }
   }
 
   let combinedText = texts.join('\n');
   let check = verifyIdCardText(combinedText, side, expectedRollNumber);
-  let parentPhones =
-    side === 'back'
-      ? rankAndDedupeCandidates(candidates, { parentOnly: true })
-      : [];
 
   // Rescue pass for ID Back when dark header/glare hides the small printed parent mobile number
-  if (side === 'back' && parentPhones.length === 0 && img) {
+  if (side === 'back' && lineBoxes.length === 0 && candidates.length === 0 && img) {
     try {
-      const rescueCanvas = buildCroppedStretchCanvas(img, 0.2);
+      const cropRatio = 0.2;
+      const cropOffsetY = Math.max(0, Math.floor((origSize?.height || 0) * cropRatio));
+      const rescueCanvas = buildCroppedStretchCanvas(img, cropRatio);
       const rescueResult = await worker.recognize(rescueCanvas);
       const rescueText = rescueResult?.data?.text || '';
       if (rescueText) {
         texts.push(rescueText);
         combinedText = texts.join('\n');
-        candidates.push(...extractLineCandidates(rescueResult?.data, canvases.length));
+        const extracted = extractLineCandidates(rescueResult?.data, canvases.length, {
+          canvasSize: { width: rescueCanvas.width, height: rescueCanvas.height },
+          origSize: origSize ? { width: origSize.width, height: origSize.height - cropOffsetY } : null,
+          cropOffsetY,
+        });
+        candidates.push(...extracted.candidates);
+        lineBoxes.push(...extracted.lineBoxes);
         check = verifyIdCardText(combinedText, side, expectedRollNumber);
-        parentPhones = rankAndDedupeCandidates(candidates, { parentOnly: true });
       }
     } catch {
       // Non-fatal: fall through to strict missing-phone check below
     }
   }
+
+  // Digit-only cropped re-reads on every detected candidate line for exact accuracy
+  if (side === 'back' && img && lineBoxes.length > 0) {
+    const digitVerified = await verifyBoxesWithDigitWorker(img, lineBoxes, 10);
+    candidates.push(...digitVerified);
+  }
+
+  const parentPhones =
+    side === 'back'
+      ? rankAndDedupeCandidates(candidates, { parentOnly: true, minSinglePassConf: 55 })
+      : [];
 
   if (side === 'back' && !check.isValid) {
     return { isValid: false, reason: check.reason, parentPhones: [] };
@@ -655,7 +969,7 @@ export async function verifyAndScanIdCard(source, side = 'front', expectedRollNu
   if (side === 'back' && parentPhones.length === 0) {
     return {
       isValid: false,
-      reason: 'Parent mobile number not found on ID Back. Upload a clearer, well-lit photo of the back side.',
+      reason: 'Could not read parent mobile number clearly from ID Back. Upload a clearer, well-lit photo.',
       parentPhones: [],
     };
   }
@@ -708,31 +1022,58 @@ export async function areImagesLikelySame(dataUrlA, dataUrlB) {
  */
 export async function extractParentPhoneFromIdBack(source) {
   if (!source) return [];
-  const canvases = await prepareOcrCanvases(source);
+  const { canvases, img } = await prepareOcrBundle(source);
+  const origSize = img ? { width: img.naturalWidth || img.width, height: img.naturalHeight || img.height } : null;
   const worker = await getOcrWorker();
   const candidates = [];
+  const lineBoxes = [];
 
   for (let i = 0; i < canvases.length; i += 1) {
     const result = await worker.recognize(canvases[i]);
-    candidates.push(...extractLineCandidates(result?.data, i));
+    const extracted = extractLineCandidates(result?.data, i, {
+      canvasSize: { width: canvases[i].width, height: canvases[i].height },
+      origSize,
+      cropOffsetY: 0,
+    });
+    candidates.push(...extracted.candidates);
+    lineBoxes.push(...extracted.lineBoxes);
   }
 
-  return rankAndDedupeCandidates(candidates, { parentOnly: true });
+  if (img && lineBoxes.length > 0) {
+    const digitVerified = await verifyBoxesWithDigitWorker(img, lineBoxes, 10);
+    candidates.push(...digitVerified);
+  }
+
+  return rankAndDedupeCandidates(candidates, { parentOnly: true, minSinglePassConf: 55 });
 }
 
 /**
  * Extracts ALL unique Indian 10-digit mobile numbers from an Undertaking Letter.
- * Runs two-pass OCR with consensus scoring and 1-digit twin pruning.
+ * Runs two-pass full-page OCR plus digit-only cropped re-reads with consensus
+ * scoring and reading-order preservation.
  */
 export async function extractUndertakingPhones(source) {
   if (!source) return [];
-  const canvases = await prepareOcrCanvases(source);
+  const { canvases, img } = await prepareOcrBundle(source);
+  const origSize = img ? { width: img.naturalWidth || img.width, height: img.naturalHeight || img.height } : null;
   const worker = await getOcrWorker();
   const candidates = [];
+  const lineBoxes = [];
 
   for (let i = 0; i < canvases.length; i += 1) {
     const result = await worker.recognize(canvases[i]);
-    candidates.push(...extractLineCandidates(result?.data, i));
+    const extracted = extractLineCandidates(result?.data, i, {
+      canvasSize: { width: canvases[i].width, height: canvases[i].height },
+      origSize,
+      cropOffsetY: 0,
+    });
+    candidates.push(...extracted.candidates);
+    lineBoxes.push(...extracted.lineBoxes);
+  }
+
+  if (img && lineBoxes.length > 0) {
+    const digitVerified = await verifyBoxesWithDigitWorker(img, lineBoxes, 10);
+    candidates.push(...digitVerified);
   }
 
   return rankAndDedupeCandidates(candidates, { parentOnly: false });
