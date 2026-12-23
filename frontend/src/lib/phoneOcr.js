@@ -102,8 +102,134 @@ function computeOtsuThreshold(grayValues) {
 }
 
 /**
- * Stretches grayscale contrast using 2nd-98th percentiles on a cropped region
- * (default bottom 70%) so dark headers/photos don't wash out small printed phone numbers.
+ * Extracts an ink-darkness grayscale value (0=dark ink, 255=paper background)
+ * using min(R, G, B) so blue, black, purple, green, and red ballpoint pen ink
+ * all stand out strongly instead of fading in standard luma conversion.
+ */
+function inkGrayFromRgb(r, g, b) {
+  return Math.min(r, g, b);
+}
+
+/**
+ * Integral-image local adaptive thresholding (O(W*H)).
+ * Keeps thin pen-written digits crisp even under shadows, glare, or uneven lighting.
+ */
+function applyAdaptiveThreshold(gray, width, height, radius, offset = 12) {
+  const stride = width + 1;
+  const sat = new Uint32Array(stride * (height + 1));
+
+  for (let y = 0; y < height; y += 1) {
+    let rowSum = 0;
+    const rowOff = y * width;
+    const satRow = (y + 1) * stride;
+    const prevSatRow = y * stride;
+    for (let x = 0; x < width; x += 1) {
+      rowSum += gray[rowOff + x];
+      sat[satRow + x + 1] = sat[prevSatRow + x + 1] + rowSum;
+    }
+  }
+
+  const out = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    const y0 = Math.max(0, y - radius);
+    const y1 = Math.min(height - 1, y + radius);
+    const topOff = y0 * stride;
+    const botOff = (y1 + 1) * stride;
+    const rowOff = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const x0 = Math.max(0, x - radius);
+      const x1 = Math.min(width - 1, x + radius);
+      const count = (x1 - x0 + 1) * (y1 - y0 + 1);
+      const sum =
+        sat[botOff + x1 + 1] -
+        sat[topOff + x1 + 1] -
+        sat[botOff + x0] +
+        sat[topOff + x0];
+      const mean = sum / count;
+      out[rowOff + x] = gray[rowOff + x] < mean - offset ? 0 : 255;
+    }
+  }
+  return out;
+}
+
+/**
+ * Subtle 4-connected dark-ink dilation to reconnect broken thin ballpoint pen strokes
+ * without closing the loops inside digits like 0, 6, 8, or 9.
+ */
+function dilateDarkInkCross(bin, width, height) {
+  const out = new Uint8Array(bin);
+  for (let y = 1; y < height - 1; y += 1) {
+    const rowOff = y * width;
+    for (let x = 1; x < width - 1; x += 1) {
+      const idx = rowOff + x;
+      if (bin[idx] === 0) continue;
+      if (
+        bin[idx - 1] === 0 ||
+        bin[idx + 1] === 0 ||
+        bin[idx - width] === 0 ||
+        bin[idx + width] === 0
+      ) {
+        out[idx] = 0;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Builds a full-page (or bottom-cropped) blue/black pen-ink adaptive canvas.
+ * Rescues handwritten/pen-filled ID cards where global Otsu washes out ink.
+ */
+function buildInkAdaptiveCanvas(img, cropTopRatio = 0) {
+  const origW = img.naturalWidth || img.width;
+  const origH = img.naturalHeight || img.height;
+  const sy = Math.max(0, Math.floor(origH * cropTopRatio));
+  const sh = Math.max(1, origH - sy);
+
+  let scale = 1;
+  const maxDim = Math.max(origW, sh);
+  if (maxDim < 1400) scale = Math.min(2.6, 1750 / maxDim);
+  else if (maxDim > 2100) scale = 2100 / maxDim;
+
+  const width = Math.max(1, Math.round(origW * scale));
+  const height = Math.max(1, Math.round(sh * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(img, 0, sy, origW, sh, 0, 0, width, height);
+
+  try {
+    const imgData = ctx.getImageData(0, 0, width, height);
+    const d = imgData.data;
+    const total = width * height;
+    const ink = new Uint8Array(total);
+    for (let i = 0, p = 0; i < d.length; i += 4, p += 1) {
+      ink[p] = inkGrayFromRgb(d[i], d[i + 1], d[i + 2]);
+    }
+    const radius = Math.max(12, Math.round(Math.min(width, height) / 28));
+    const bin = applyAdaptiveThreshold(ink, width, height, radius, 14);
+    for (let i = 0, p = 0; i < d.length; i += 4, p += 1) {
+      const v = bin[p];
+      d[i] = v;
+      d[i + 1] = v;
+      d[i + 2] = v;
+      d[i + 3] = 255;
+    }
+    ctx.putImageData(imgData, 0, 0);
+  } catch {
+    // Keep drawn canvas if pixel read fails
+  }
+
+  return canvas;
+}
+
+/**
+ * Stretches ink-channel contrast using 2nd-98th percentiles on a cropped region
+ * (default bottom 75%) so dark headers/photos don't wash out printed or pen-written phone numbers.
  */
 function buildCroppedStretchCanvas(img, cropTopRatio = 0.25) {
   const origW = img.naturalWidth || img.width;
@@ -134,7 +260,7 @@ function buildCroppedStretchCanvas(img, cropTopRatio = 0.25) {
     const total = width * height;
     const gray = new Uint8Array(total);
     for (let i = 0, p = 0; i < d.length; i += 4, p += 1) {
-      const g = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+      const g = inkGrayFromRgb(d[i], d[i + 1], d[i + 2]);
       gray[p] = g;
       hist[g] += 1;
     }
@@ -402,23 +528,26 @@ function extractLineCandidates(ocrData, passIndex, { canvasSize = null, origSize
       });
     }
 
-    // Also queue lines with a valid bbox that either matched a phone OR look like a
-    // labeled phone line with >= 7 digits so the digit-only worker can verify/rescue them.
-    const rawDigits = (rawLine.match(/\d/g) || []).length;
+    // Queue lines with a valid bbox that either matched a phone OR look like a
+    // labeled parent/phone line (even if 0 handwritten digits were read in the general pass!)
+    // so the digit-only ink-enhanced worker can verify or rescue pen-written numbers.
+    const isLabeledPhoneLine = (isParentLine || isPhoneLine) && !isExcludedLine;
     const shouldCrop =
       lines[idx].bbox &&
       canvasSize &&
       origSize &&
-      (foundInLine || ((isParentLine || isPhoneLine) && !isExcludedLine && rawDigits >= 7));
+      (foundInLine || isLabeledPhoneLine);
 
     if (shouldCrop) {
-      // Tighten bbox around numeric words when available so labels don't confuse digit-only OCR
+      // Tighten bbox around numeric words ONLY when a full number was already found;
+      // otherwise extend the crop rightward so faint pen-written digits after the label are included.
       let targetBox = lines[idx].bbox;
+      let expandRight = false;
       const numericWords = lines[idx].words.filter((w) => {
         const t = String(w?.text || '');
         return w?.bbox && (/[\d+]/.test(t) && ((t.match(/\d/g) || []).length >= 2 || t.includes('+')));
       });
-      if (numericWords.length > 0) {
+      if (foundInLine && numericWords.length > 0) {
         const nx0 = Math.min(...numericWords.map((w) => w.bbox.x0));
         const ny0 = Math.min(...numericWords.map((w) => w.bbox.y0));
         const nx1 = Math.max(...numericWords.map((w) => w.bbox.x1));
@@ -427,15 +556,20 @@ function extractLineCandidates(ocrData, passIndex, { canvasSize = null, origSize
         if (joinedDigits.length >= 8 && joinedDigits.length <= 15 && nx1 > nx0 && ny1 > ny0) {
           targetBox = { x0: nx0, y0: ny0, x1: nx1, y1: ny1 };
         }
+      } else if (!foundInLine && isLabeledPhoneLine) {
+        expandRight = true;
       }
 
       const sx = origSize.width / canvasSize.width;
       const sy = origSize.height / canvasSize.height;
+      const lineH = Math.max(8, Math.round((targetBox.y1 - targetBox.y0) * sy));
       const mapped = {
         x0: Math.max(0, Math.floor(targetBox.x0 * sx)),
-        y0: Math.max(0, Math.floor(cropOffsetY + targetBox.y0 * sy)),
-        x1: Math.min(origSize.width, Math.ceil(targetBox.x1 * sx)),
-        y1: Math.min(origSize.height, Math.ceil(cropOffsetY + targetBox.y1 * sy)),
+        y0: Math.max(0, Math.floor(cropOffsetY + targetBox.y0 * sy - (expandRight ? lineH * 0.25 : 0))),
+        x1: expandRight
+          ? origSize.width
+          : Math.min(origSize.width, Math.ceil(targetBox.x1 * sx)),
+        y1: Math.min(origSize.height, Math.ceil(cropOffsetY + targetBox.y1 * sy + (expandRight ? lineH * 0.35 : 0))),
       };
       if (mapped.x1 - mapped.x0 >= 24 && mapped.y1 - mapped.y0 >= 8) {
         lineBoxes.push({
@@ -452,10 +586,11 @@ function extractLineCandidates(ocrData, passIndex, { canvasSize = null, origSize
 }
 
 /**
- * Generates 3 crisp cropped variants of a phone line region from the original image:
- *   0: grayscale contrast-stretched
- *   1: Otsu binary (black-on-white)
- *   2: gamma-darkened grayscale (sharpens thin/faint digits)
+ * Generates 4 cropped variants of a phone line region from the original image:
+ *   0: ink-channel (min RGB) contrast-stretched grayscale (boosts blue/black/red pen)
+ *   1: Otsu binary (razor-sharp for printed/digital ID cards)
+ *   2: local adaptive threshold on ink channel (handles shadows & faint ballpoint ink)
+ *   3: slightly boldened adaptive ink (reconnects broken thin pen strokes)
  */
 function buildDigitCropCanvases(img, bbox) {
   const origW = img.naturalWidth || img.width;
@@ -463,7 +598,7 @@ function buildDigitCropCanvases(img, bbox) {
   const rawW = bbox.x1 - bbox.x0;
   const rawH = bbox.y1 - bbox.y0;
   const padX = Math.max(12, Math.round(rawH * 0.7));
-  const padY = Math.max(8, Math.round(rawH * 0.45));
+  const padY = Math.max(8, Math.round(rawH * 0.5));
 
   const sx = Math.max(0, bbox.x0 - padX);
   const sy = Math.max(0, bbox.y0 - padY);
@@ -472,8 +607,8 @@ function buildDigitCropCanvases(img, bbox) {
   const sw = Math.max(1, ex - sx);
   const sh = Math.max(1, ey - sy);
 
-  // Target ~84px text line height for Tesseract single-line digit recognition
-  const scale = Math.max(1, Math.min(4, 84 / Math.max(10, rawH)));
+  // Target ~88px text line height for Tesseract single-line digit recognition
+  const scale = Math.max(1, Math.min(4, 88 / Math.max(10, rawH)));
   const w = Math.max(1, Math.round(sw * scale));
   const h = Math.max(1, Math.round(sh * scale));
 
@@ -492,18 +627,19 @@ function buildDigitCropCanvases(img, bbox) {
 
   const stretch = makeBase();
   const binary = makeBase();
-  const gamma = makeBase();
+  const adaptive = makeBase();
+  const bold = makeBase();
 
   try {
     const imgData = stretch.ctx.getImageData(0, 0, w, h);
     const d = imgData.data;
     const total = w * h;
-    const gray = new Uint8Array(total);
+    const ink = new Uint8Array(total);
     const hist = new Uint32Array(256);
 
     for (let i = 0, p = 0; i < d.length; i += 4, p += 1) {
-      const g = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
-      gray[p] = g;
+      const g = inkGrayFromRgb(d[i], d[i + 1], d[i + 2]);
+      ink[p] = g;
       hist[g] += 1;
     }
 
@@ -520,28 +656,36 @@ function buildDigitCropCanvases(img, bbox) {
       if (total - cum <= total * 0.98) { hi = v; break; }
     }
     const span = Math.max(20, hi - lo);
-    const threshold = computeOtsuThreshold(gray);
+    const threshold = computeOtsuThreshold(ink);
+    const adaptiveRadius = Math.max(10, Math.round(h / 2.6));
+    const adapBin = applyAdaptiveThreshold(ink, w, h, adaptiveRadius, 11);
+    const boldBin = dilateDarkInkCross(adapBin, w, h);
 
     const bData = binary.ctx.createImageData(w, h);
-    const gData = gamma.ctx.createImageData(w, h);
+    const aData = adaptive.ctx.createImageData(w, h);
+    const bdData = bold.ctx.createImageData(w, h);
     for (let i = 0, p = 0; i < d.length; i += 4, p += 1) {
-      const st = Math.max(0, Math.min(255, Math.round(((gray[p] - lo) * 255) / span)));
+      const st = Math.max(0, Math.min(255, Math.round(((ink[p] - lo) * 255) / span)));
       d[i] = st; d[i + 1] = st; d[i + 2] = st;
 
-      const bw = gray[p] > threshold ? 255 : 0;
+      const bw = ink[p] > threshold ? 255 : 0;
       bData.data[i] = bw; bData.data[i + 1] = bw; bData.data[i + 2] = bw; bData.data[i + 3] = 255;
 
-      const gm = Math.max(0, Math.min(255, Math.round(Math.pow(st / 255, 1.5) * 255)));
-      gData.data[i] = gm; gData.data[i + 1] = gm; gData.data[i + 2] = gm; gData.data[i + 3] = 255;
+      const ab = adapBin[p];
+      aData.data[i] = ab; aData.data[i + 1] = ab; aData.data[i + 2] = ab; aData.data[i + 3] = 255;
+
+      const bb = boldBin[p];
+      bdData.data[i] = bb; bdData.data[i + 1] = bb; bdData.data[i + 2] = bb; bdData.data[i + 3] = 255;
     }
     stretch.ctx.putImageData(imgData, 0, 0);
     binary.ctx.putImageData(bData, 0, 0);
-    gamma.ctx.putImageData(gData, 0, 0);
+    adaptive.ctx.putImageData(aData, 0, 0);
+    bold.ctx.putImageData(bdData, 0, 0);
   } catch {
     return [stretch.c];
   }
 
-  return [stretch.c, binary.c, gamma.c];
+  return [stretch.c, binary.c, adaptive.c, bold.c];
 }
 
 /** Deduplicates overlapping bounding boxes from multiple full-page passes. */
@@ -971,7 +1115,32 @@ export async function verifyAndScanIdCard(source, side = 'front', expectedRollNu
   let combinedText = texts.join('\n');
   let check = verifyIdCardText(combinedText, side, expectedRollNumber);
 
-  // Rescue pass for ID Back when dark header/glare hides the small printed parent mobile number
+  // Full-page pen-ink adaptive rescue pass (recovers blue/black/red pen details & faint cards)
+  if (img && ((side === 'front' && !check.isValid) || (side === 'back' && (!check.isValid || candidates.length === 0)))) {
+    try {
+      const inkCanvas = buildInkAdaptiveCanvas(img, 0);
+      const inkResult = await worker.recognize(inkCanvas);
+      const inkText = inkResult?.data?.text || '';
+      if (inkText) {
+        texts.push(inkText);
+        combinedText = texts.join('\n');
+        check = verifyIdCardText(combinedText, side, expectedRollNumber);
+        if (side === 'back') {
+          const extracted = extractLineCandidates(inkResult?.data, canvases.length, {
+            canvasSize: { width: inkCanvas.width, height: inkCanvas.height },
+            origSize,
+            cropOffsetY: 0,
+          });
+          candidates.push(...extracted.candidates);
+          lineBoxes.push(...extracted.lineBoxes);
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  // Bottom-crop ink-stretch rescue pass when dark headers/glare still hide phone numbers
   if (side === 'back' && lineBoxes.length === 0 && candidates.length === 0 && img) {
     try {
       const cropRatio = 0.2;
@@ -982,7 +1151,7 @@ export async function verifyAndScanIdCard(source, side = 'front', expectedRollNu
       if (rescueText) {
         texts.push(rescueText);
         combinedText = texts.join('\n');
-        const extracted = extractLineCandidates(rescueResult?.data, canvases.length, {
+        const extracted = extractLineCandidates(rescueResult?.data, canvases.length + 1, {
           canvasSize: { width: rescueCanvas.width, height: rescueCanvas.height },
           origSize: origSize ? { width: origSize.width, height: origSize.height - cropOffsetY } : null,
           cropOffsetY,
@@ -996,7 +1165,7 @@ export async function verifyAndScanIdCard(source, side = 'front', expectedRollNu
     }
   }
 
-  // Digit-only cropped re-reads on every detected candidate line for exact accuracy
+  // Digit-only ink-enhanced cropped re-reads on every detected candidate line
   if (side === 'back' && img && lineBoxes.length > 0) {
     const digitVerified = await verifyBoxesWithDigitWorker(img, lineBoxes, 10);
     candidates.push(...digitVerified);
@@ -1014,7 +1183,7 @@ export async function verifyAndScanIdCard(source, side = 'front', expectedRollNu
   if (side === 'back' && parentPhones.length === 0) {
     return {
       isValid: false,
-      reason: 'Could not read parent mobile number clearly from ID Back. Upload a clearer, well-lit photo.',
+      reason: 'Could not read parent mobile number clearly from ID Back. Upload a clearer, well-lit photo with neat digits.',
       parentPhones: [],
     };
   }
@@ -1131,6 +1300,22 @@ export async function extractParentPhoneFromIdBack(source) {
     lineBoxes.push(...extracted.lineBoxes);
   }
 
+  if (img && candidates.length === 0) {
+    try {
+      const inkCanvas = buildInkAdaptiveCanvas(img, 0);
+      const inkResult = await worker.recognize(inkCanvas);
+      const extracted = extractLineCandidates(inkResult?.data, canvases.length, {
+        canvasSize: { width: inkCanvas.width, height: inkCanvas.height },
+        origSize,
+        cropOffsetY: 0,
+      });
+      candidates.push(...extracted.candidates);
+      lineBoxes.push(...extracted.lineBoxes);
+    } catch {
+      // Non-fatal
+    }
+  }
+
   if (img && lineBoxes.length > 0) {
     const digitVerified = await verifyBoxesWithDigitWorker(img, lineBoxes, 10);
     candidates.push(...digitVerified);
@@ -1141,8 +1326,8 @@ export async function extractParentPhoneFromIdBack(source) {
 
 /**
  * Extracts ALL unique Indian 10-digit mobile numbers from an Undertaking Letter.
- * Runs two-pass full-page OCR plus digit-only cropped re-reads with consensus
- * scoring and reading-order preservation.
+ * Runs two-pass full-page OCR plus pen-ink adaptive rescue and digit-only cropped
+ * re-reads with consensus scoring and reading-order preservation.
  */
 export async function extractUndertakingPhones(source) {
   if (!source) return [];
@@ -1161,6 +1346,24 @@ export async function extractUndertakingPhones(source) {
     });
     candidates.push(...extracted.candidates);
     lineBoxes.push(...extracted.lineBoxes);
+  }
+
+  // Always run the blue/black pen-ink adaptive pass on undertaking letters when
+  // standard passes miss handwritten numbers.
+  if (img && (candidates.length === 0 || lineBoxes.length === 0)) {
+    try {
+      const inkCanvas = buildInkAdaptiveCanvas(img, 0);
+      const inkResult = await worker.recognize(inkCanvas);
+      const extracted = extractLineCandidates(inkResult?.data, canvases.length, {
+        canvasSize: { width: inkCanvas.width, height: inkCanvas.height },
+        origSize,
+        cropOffsetY: 0,
+      });
+      candidates.push(...extracted.candidates);
+      lineBoxes.push(...extracted.lineBoxes);
+    } catch {
+      // Non-fatal
+    }
   }
 
   if (img && lineBoxes.length > 0) {
