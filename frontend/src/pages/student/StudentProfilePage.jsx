@@ -11,10 +11,11 @@ import { compressIdCardImage } from '../../lib/imageUtils';
 import { ACADEMIC_YEAR_OPTIONS } from '../../lib/authSchemas';
 import { contactProfileSchema } from '../../lib/outpassSchemas';
 import {
-  extractParentPhoneFromIdBack,
+  areImagesLikelySame,
   extractUndertakingPhones,
   formatPhoneDisplay,
   normalizePhoneList,
+  verifyAndScanIdCard,
 } from '../../lib/phoneOcr';
 
 export function StudentProfilePage() {
@@ -101,37 +102,67 @@ export function StudentProfilePage() {
     setUploadingDoc(field);
     try {
       const dataUrl = await compressIdCardImage(file);
-      if (field === 'front') setNewFront(dataUrl);
-      else if (field === 'back') setNewBack(dataUrl);
-      else setNewUndertaking(dataUrl);
       setUploadingDoc(null);
 
-      // Extract ONLY parent number from ID Back and mobile numbers from Undertaking
-      if (field === 'front') return;
+      if (field === 'front' || field === 'back') {
+        const otherSideUrl =
+          field === 'front'
+            ? (newBack || student?.idCardBackUrl || '')
+            : (newFront || student?.idCardFrontUrl || '');
+        if (otherSideUrl && (await areImagesLikelySame(dataUrl, otherSideUrl))) {
+          setError(
+            field === 'front'
+              ? 'ID Front cannot be the same photo as ID Back. Upload the Front side.'
+              : 'ID Back cannot be the same photo as ID Front. Upload the Back side.'
+          );
+          return;
+        }
 
-      setScanningDoc(field);
-      try {
-        if (field === 'back') {
-          const parentNums = await extractParentPhoneFromIdBack(file);
-          if (parentNums.length > 0) {
-            setPhonesTouched(true);
-            setIdPhones(parentNums);
-            setValue('emergencyContact', parentNums[0], { shouldValidate: true });
+        setScanningDoc(field);
+        try {
+          const result = await verifyAndScanIdCard(file, field, student?.rollNumber || '');
+          if (!result.isValid) {
+            setError(result.reason || 'Please upload a valid college ID card photo.');
+            return;
           }
-        } else if (field === 'undertaking') {
-          const found = await extractUndertakingPhones(file);
-          if (found.length > 0) {
+          if (field === 'back' && (!result.parentPhones || result.parentPhones.length === 0)) {
+            setError(
+              'Parent mobile number not found on ID Back. Upload a clearer, well-lit photo of the back side.'
+            );
+            return;
+          }
+
+          if (field === 'front') {
+            setNewFront(dataUrl);
+          } else {
+            setNewBack(dataUrl);
             setPhonesTouched(true);
-            setUndPhones(found);
-            if (!getValues('emergencyContact')?.trim()) {
-              setValue('emergencyContact', found[0], { shouldValidate: true });
-            }
+            setIdPhones(result.parentPhones);
+            setValue('emergencyContact', result.parentPhones[0], { shouldValidate: true });
+          }
+        } catch {
+          setError('Could not verify ID card photo. Please upload a clearer photo.');
+        } finally {
+          setScanningDoc((prev) => (prev === field ? null : prev));
+        }
+        return;
+      }
+
+      setNewUndertaking(dataUrl);
+      setScanningDoc('undertaking');
+      try {
+        const found = await extractUndertakingPhones(file);
+        if (found.length > 0) {
+          setPhonesTouched(true);
+          setUndPhones(found);
+          if (!getValues('emergencyContact')?.trim()) {
+            setValue('emergencyContact', found[0], { shouldValidate: true });
           }
         }
       } catch {
         // Non-fatal
       } finally {
-        setScanningDoc((prev) => (prev === field ? null : prev));
+        setScanningDoc((prev) => (prev === 'undertaking' ? null : prev));
       }
     } catch (err) {
       setError(err?.message || 'Unable to process image.');
@@ -408,7 +439,13 @@ export function StudentProfilePage() {
                 {scanningDoc && (
                   <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-brand-700">
                     <Spinner size="sm" />
-                    <span>Scanning numbers...</span>
+                    <span>
+                      {scanningDoc === 'front'
+                        ? 'Verifying ID card Front...'
+                        : scanningDoc === 'back'
+                          ? 'Verifying ID Back & reading parent number...'
+                          : 'Scanning Undertaking numbers...'}
+                    </span>
                   </div>
                 )}
 
@@ -451,7 +488,11 @@ export function StudentProfilePage() {
               </div>
 
               <div className="pt-1 flex justify-end">
-                <button type="submit" disabled={isSubmitting} className="btn-primary">
+                <button
+                  type="submit"
+                  disabled={isSubmitting || Boolean(uploadingDoc || scanningDoc)}
+                  className="btn-primary"
+                >
                   {isSubmitting ? (
                     <>
                       <Spinner size="sm" className="border-white border-r-transparent" />

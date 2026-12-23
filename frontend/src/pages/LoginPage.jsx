@@ -26,6 +26,7 @@ import { useAuth } from '../context/AuthContext';
 import { api, extractApiError } from '../lib/api';
 import { compressIdCardImage, estimateDataUrlKB } from '../lib/imageUtils';
 import {
+  areImagesLikelySame,
   extractUndertakingPhones,
   formatPhoneDisplay,
   normalizePhoneList,
@@ -182,6 +183,17 @@ export function LoginPage() {
       setCompressingDoc(null);
 
       if (field === 'front' || field === 'back') {
+        // Prevent uploading the same photo for both Front and Back
+        const otherSideUrl = field === 'front' ? idCardBack : idCardFront;
+        if (otherSideUrl && (await areImagesLikelySame(dataUrl, otherSideUrl))) {
+          setDocError(
+            field === 'front'
+              ? 'ID Front cannot be the same photo as ID Back. Upload the Front side.'
+              : 'ID Back cannot be the same photo as ID Front. Upload the Back side.'
+          );
+          return;
+        }
+
         // Strictly verify this is a real college ID card before accepting it
         setScanningDoc(field);
         try {
@@ -199,16 +211,29 @@ export function LoginPage() {
             return;
           }
 
+          if (field === 'back' && (!result.parentPhones || result.parentPhones.length === 0)) {
+            setIdCardBack('');
+            setIdBackPhones([]);
+            setDocError(
+              'Parent mobile number not found on ID Back. Upload a clearer, well-lit photo of the back side.'
+            );
+            return;
+          }
+
           if (field === 'front') {
             setIdCardFront(dataUrl);
           } else {
             setIdCardBack(dataUrl);
-            setIdBackPhones(result.parentPhones || []);
-            if (result.parentPhones?.length > 0) {
-              registerForm.setValue('emergencyContact', result.parentPhones[0], { shouldValidate: true });
-            }
+            setIdBackPhones(result.parentPhones);
+            registerForm.setValue('emergencyContact', result.parentPhones[0], { shouldValidate: true });
           }
         } catch {
+          if (field === 'front') {
+            setIdCardFront('');
+          } else {
+            setIdCardBack('');
+            setIdBackPhones([]);
+          }
           setDocError('Could not verify ID card photo. Please upload a clearer photo.');
         } finally {
           setScanningDoc((prev) => (prev === field ? null : prev));
@@ -258,12 +283,16 @@ export function LoginPage() {
   async function onRegisterSubmit(values) {
     setServerError('');
     setDocError('');
-    if (scanningDoc === 'front' || scanningDoc === 'back') {
-      setDocError('Please wait while your ID card is being verified.');
+    if (compressingDoc || scanningDoc) {
+      setDocError('Please wait while your uploaded document is being verified.');
       return;
     }
     if (!idCardFront || !idCardBack) {
       setDocError('Please upload valid Front and Back photos of your College ID card.');
+      return;
+    }
+    if (idBackPhones.length === 0) {
+      setDocError('Parent mobile number must be extracted from your ID Back. Please re-upload a clearer Back photo.');
       return;
     }
     if (values.gender === 'FEMALE' && !undertakingLetter) {
@@ -999,7 +1028,7 @@ export function LoginPage() {
 
                 <button
                   type="submit"
-                  disabled={registerForm.formState.isSubmitting}
+                  disabled={registerForm.formState.isSubmitting || Boolean(compressingDoc || scanningDoc)}
                   className="btn-primary w-full mt-1"
                 >
                   {registerForm.formState.isSubmitting ? (

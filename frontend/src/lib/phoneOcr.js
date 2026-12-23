@@ -76,11 +76,85 @@ function computeOtsuThreshold(grayValues) {
 }
 
 /**
- * Generates two preprocessed canvases from the source image:
+ * Stretches grayscale contrast using 2nd-98th percentiles on a cropped region
+ * (default bottom 70%) so dark headers/photos don't wash out small printed phone numbers.
+ */
+function buildCroppedStretchCanvas(img, cropTopRatio = 0.25) {
+  const origW = img.naturalWidth || img.width;
+  const origH = img.naturalHeight || img.height;
+  const sy = Math.max(0, Math.floor(origH * cropTopRatio));
+  const sh = Math.max(1, origH - sy);
+
+  let scale = 1;
+  const maxDim = Math.max(origW, sh);
+  if (maxDim < 1600) scale = Math.min(2.8, 1800 / maxDim);
+  else if (maxDim > 2200) scale = 2200 / maxDim;
+
+  const width = Math.max(1, Math.round(origW * scale));
+  const height = Math.max(1, Math.round(sh * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(img, 0, sy, origW, sh, 0, 0, width, height);
+
+  try {
+    const imgData = ctx.getImageData(0, 0, width, height);
+    const d = imgData.data;
+    const hist = new Uint32Array(256);
+    const total = width * height;
+    const gray = new Uint8Array(total);
+    for (let i = 0, p = 0; i < d.length; i += 4, p += 1) {
+      const g = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+      gray[p] = g;
+      hist[g] += 1;
+    }
+
+    const lowTarget = total * 0.02;
+    const highTarget = total * 0.98;
+    let cum = 0;
+    let lo = 0;
+    let hi = 255;
+    for (let v = 0; v < 256; v += 1) {
+      cum += hist[v];
+      if (cum >= lowTarget) {
+        lo = v;
+        break;
+      }
+    }
+    cum = 0;
+    for (let v = 255; v >= 0; v -= 1) {
+      cum += hist[v];
+      if (total - cum <= highTarget) {
+        hi = v;
+        break;
+      }
+    }
+    const span = Math.max(20, hi - lo);
+    for (let i = 0, p = 0; i < d.length; i += 4, p += 1) {
+      const stretched = Math.max(0, Math.min(255, Math.round(((gray[p] - lo) * 255) / span)));
+      d[i] = stretched;
+      d[i + 1] = stretched;
+      d[i + 2] = stretched;
+    }
+    ctx.putImageData(imgData, 0, 0);
+  } catch {
+    // Keep unstretched canvas if pixel read fails
+  }
+
+  return canvas;
+}
+
+/**
+ * Generates preprocessed canvases from the source image:
  *  - 'contrast': upscaled grayscale with gentle contrast boost (ideal for crisp print)
  *  - 'binary': Otsu thresholded black-on-white (ideal for shadows, glare & ink)
+ *  - 'img': decoded HTMLImageElement for optional bottom-crop rescue pass
  */
-async function prepareOcrCanvases(source) {
+async function prepareOcrBundle(source) {
   const src = typeof source === 'string' ? source : await readFileAsDataUrl(source);
   const img = await loadImage(src);
 
@@ -138,17 +212,22 @@ async function prepareOcrCanvases(source) {
     }
     bCtx.putImageData(binData, 0, 0);
   } catch {
-    return [contrastCanvas];
+    return { canvases: [contrastCanvas], img };
   }
 
-  return [contrastCanvas, binaryCanvas];
+  return { canvases: [contrastCanvas, binaryCanvas], img };
+}
+
+async function prepareOcrCanvases(source) {
+  const { canvases } = await prepareOcrBundle(source);
+  return canvases;
 }
 
 const PARENT_LABEL_REGEX =
-  /\b(parent|parents|father|mother|guardian|emer|emergency|f\/m|p\.?\s*no|parent'?s?\s*(no|num|mob|ph|cell|contact)?)\b/i;
+  /\b(parent|parents|father|mother|guardian|emer|emergency|emg|f\s*\/\s*m|f\.?\s*no|m\.?\s*no|g\.?\s*no|p\.?\s*no|parent'?s?\s*(no|num|mob|ph|cell|contact)?|father'?s?\s*(no|num|mob|ph|cell|contact)?|mother'?s?\s*(no|num|mob|ph|cell|contact)?)\b/i;
 
 const GENERIC_PHONE_LABEL_REGEX =
-  /\b(mob|mobile|cell|ph|phone|contact|tel|call|no\.?|number)\b/i;
+  /\b(mob|mobile|cell|ph\.?\s*no?|phone|contact|tel|call|no\.?|number)\b/i;
 
 const EXCLUDE_LINE_REGEX =
   /\b(student|self|college|office|campus|university|rgukt|principal|dean|warden|hostel|aadhaar|aadhar|uid|roll|reg|id\s*no|dob|birth|pin|pincode|zip|fax|landline|website|email)\b/i;
@@ -171,10 +250,10 @@ function repairPhoneLineText(lineText) {
   if (!PARENT_LABEL_REGEX.test(lineText) && !GENERIC_PHONE_LABEL_REGEX.test(lineText)) {
     return lineText;
   }
-  return lineText.replace(/(?<!\w)[\dOlISBZqG][\dOlISBZqG\s\-./()]{8,16}(?!\w)/g, (run) => {
+  return lineText.replace(/(?<!\w)[\dOlISBZqGD|][\dOlISBZqGD|\s\-./()]{8,16}(?!\w)/g, (run) => {
     const digitCount = (run.match(/\d/g) || []).length;
     const repaired = run
-      .replace(/[Oo]/g, '0')
+      .replace(/[OoD]/g, '0')
       .replace(/[lI|]/g, '1')
       .replace(/[Ss]/g, '5')
       .replace(/B/g, '8')
@@ -244,7 +323,8 @@ function extractLineCandidates(ocrData, passIndex) {
 
   for (let idx = 0; idx < lines.length; idx += 1) {
     const lineText = repairPhoneLineText(normalizeTextForPhoneScan(lines[idx].text));
-    const prevText = idx > 0 ? normalizeTextForPhoneScan(lines[idx - 1].text) : '';
+    const prev1 = idx > 0 ? normalizeTextForPhoneScan(lines[idx - 1].text) : '';
+    const prev2 = idx > 1 ? normalizeTextForPhoneScan(lines[idx - 2].text) : '';
     const conf = lines[idx].confidence;
 
     PHONE_PATTERN.lastIndex = 0;
@@ -253,8 +333,13 @@ function extractLineCandidates(ocrData, passIndex) {
       const core = match[1].replace(/\D/g, '');
       if (core.length !== 10 || !isValidIndianMobile(core)) continue;
 
-      const isParentLine = PARENT_LABEL_REGEX.test(lineText) || PARENT_LABEL_REGEX.test(prevText);
-      const isPhoneLine = GENERIC_PHONE_LABEL_REGEX.test(lineText) || GENERIC_PHONE_LABEL_REGEX.test(prevText);
+      const isParentLine =
+        PARENT_LABEL_REGEX.test(lineText) ||
+        PARENT_LABEL_REGEX.test(prev1) ||
+        PARENT_LABEL_REGEX.test(prev2);
+      const isPhoneLine =
+        GENERIC_PHONE_LABEL_REGEX.test(lineText) ||
+        GENERIC_PHONE_LABEL_REGEX.test(prev1);
       const isExcludedLine = EXCLUDE_LINE_REGEX.test(lineText) && !PARENT_LABEL_REGEX.test(lineText);
 
       candidates.push({
@@ -338,8 +423,10 @@ function rankAndDedupeCandidates(allCandidates, { parentOnly = false } = {}) {
 }
 
 const AADHAAR_DOC_REGEX = /\b(government\s+of\s+india|unique\s+identification|uidai|mera\s+aadhaar|aadhaar\s+no|aadhar\s+no)\b/i;
+const OTHER_GOVT_ID_REGEX = /\b(income\s+tax\s+department|permanent\s+account\s+number|election\s+commission\s+of\s+india|elector'?s?\s+photo|driving\s+licen[cs]e|motor\s+vehicles?)\b/i;
 
-const ID_FRONT_KEYWORDS = [
+// Words shared on Front header (rarely present as main body of Back)
+const ID_UNIVERSITY_KEYWORDS = [
   /\brgukt\b/i,
   /\brajiv\s+gandhi\b/i,
   /\bongole\b/i,
@@ -347,7 +434,10 @@ const ID_FRONT_KEYWORDS = [
   /\buniversity\b/i,
   /\bknowledge\b/i,
   /\btechnolog/i,
-  /\bstudent\b/i,
+];
+
+// Distinctive Front-side keywords
+const ID_FRONT_STRONG_KEYWORDS = [
   /\bidentity\b/i,
   /\bid\s*card\b/i,
   /\bbranch\b/i,
@@ -356,10 +446,12 @@ const ID_FRONT_KEYWORDS = [
   /\b(cse|ece|eee|mech|civil|chem|mme)\b/i,
   /\bbatch\b/i,
   /\bvalid\b/i,
-  /\bsignature\b/i,
+  /\bdepartment\b|\bdept\.?\b/i,
+  /\bacademic\b/i,
 ];
 
-const ID_BACK_KEYWORDS = [
+// Distinctive Back-side keywords (excluding shared header words like rgukt/ongole/campus/principal)
+const ID_BACK_STRONG_KEYWORDS = [
   /\bparent/i,
   /\bfather/i,
   /\bmother/i,
@@ -367,22 +459,19 @@ const ID_BACK_KEYWORDS = [
   /\baddress\b/i,
   /\bblood\b/i,
   /\bdob\b/i,
-  /\bbirth\b/i,
-  /\bemergency\b/i,
+  /\bdate\s+of\s+birth\b|\bbirth\b/i,
+  /\bemergency\b|\bemg\b/i,
   /\bcontact\b/i,
   /\bphone\b/i,
-  /\bmobile\b/i,
-  /\bmob\.?\b/i,
+  /\bmobile\b|\bmob\.?\b/i,
   /\bcell\b/i,
   /\bph\.?\s*no/i,
   /\bpin\s*code|\bpincode|\bpin\b/i,
   /\bdist\.?\b|\bdistrict\b/i,
   /\bmandal\b/i,
   /\bvillage\b/i,
-  /\bandhra\b|\bprakasam\b/i,
-  /\breturn\b|\bif\s+found\b/i,
-  /\bhostel\b|\bcampus\b/i,
-  /\bprincipal\b|\bregistrar\b|\boffice\b|\bdirector\b/i,
+  /\bandhra\b|\bprakasam\b|\btelangana\b/i,
+  /\bif\s+found\b|\breturn\s+to\b/i,
 ];
 
 const BLOOD_GROUP_REGEX = /\b(A|B|AB|O)\s*[+\-\u2212]\b/;
@@ -405,7 +494,7 @@ function rollMatchesText(expectedRoll, text) {
 
 /**
  * Verifies whether extracted OCR text looks like a real RGUKT / College ID card side.
- * Rejects selfies, blank images, random photos, memes, and Aadhaar cards.
+ * Rejects selfies, blank images, random photos, govt IDs, and swapped Front/Back uploads.
  */
 export function verifyIdCardText(rawText, side = 'front', expectedRollNumber = '') {
   const text = normalizeTextForPhoneScan(rawText).trim();
@@ -425,20 +514,43 @@ export function verifyIdCardText(rawText, side = 'front', expectedRollNumber = '
     };
   }
 
-  const frontScore = ID_FRONT_KEYWORDS.filter((re) => re.test(text)).length;
-  const backScore = ID_BACK_KEYWORDS.filter((re) => re.test(text)).length;
+  if (OTHER_GOVT_ID_REGEX.test(text)) {
+    return {
+      isValid: false,
+      reason: 'Please upload your RGUKT college ID card, not a PAN, Voter ID, or License.',
+    };
+  }
+
+  const univScore = ID_UNIVERSITY_KEYWORDS.filter((re) => re.test(text)).length;
+  const frontStrongScore = ID_FRONT_STRONG_KEYWORDS.filter((re) => re.test(text)).length;
+  const backStrongScore = ID_BACK_STRONG_KEYWORDS.filter((re) => re.test(text)).length;
   const hasRguktRoll = RGUKT_ROLL_REGEX.test(text) || rollMatchesText(expectedRollNumber, text);
+  const hasExpectedRoll = rollMatchesText(expectedRollNumber, text);
   const hasPhone = extractIndianPhonesFromText(text).length > 0;
   const hasBloodGroup = BLOOD_GROUP_REGEX.test(text);
 
   if (side === 'front') {
+    // Reject if the uploaded image clearly looks like the ID Back side
+    const clearlyBack =
+      (backStrongScore >= 3 && frontStrongScore <= 1 && !hasExpectedRoll) ||
+      (backStrongScore >= 2 && (hasPhone || hasBloodGroup) && frontStrongScore === 0 && univScore <= 1);
+
+    if (clearlyBack) {
+      return {
+        isValid: false,
+        reason: 'This looks like the ID card Back. Please upload the Front side.',
+      };
+    }
+
+    const totalFront = frontStrongScore + univScore;
     const looksStrongFront =
-      (frontScore >= 2) ||
-      (hasRguktRoll && frontScore >= 1) ||
-      (rollMatchesText(expectedRollNumber, text));
+      (univScore >= 2 && backStrongScore < 4) ||
+      (frontStrongScore >= 2 && (univScore >= 1 || hasRguktRoll)) ||
+      (hasRguktRoll && totalFront >= 1) ||
+      hasExpectedRoll;
 
     if (!looksStrongFront) {
-      if (backScore >= 3 && frontScore === 0) {
+      if (backStrongScore >= 2) {
         return {
           isValid: false,
           reason: 'This looks like the ID card Back. Please upload the Front side.',
@@ -454,13 +566,25 @@ export function verifyIdCardText(rawText, side = 'front', expectedRollNumber = '
   }
 
   // side === 'back'
+  // Reject if the uploaded image clearly looks like the ID Front side
+  const clearlyFront =
+    (frontStrongScore + univScore >= 3 && backStrongScore === 0 && !hasPhone && !hasBloodGroup) ||
+    (frontStrongScore >= 2 && backStrongScore <= 1 && !hasPhone && !hasBloodGroup);
+
+  if (clearlyFront) {
+    return {
+      isValid: false,
+      reason: 'This looks like the ID card Front. Please upload the Back side.',
+    };
+  }
+
   const looksStrongBack =
-    backScore >= 2 ||
-    (backScore >= 1 && (hasPhone || hasBloodGroup || hasRguktRoll)) ||
+    backStrongScore >= 2 ||
+    (backStrongScore >= 1 && (hasPhone || hasBloodGroup)) ||
     (hasPhone && hasBloodGroup);
 
   if (!looksStrongBack) {
-    if (frontScore >= 3 && !hasPhone && !hasBloodGroup && backScore === 0) {
+    if (frontStrongScore >= 1 || univScore >= 2 || hasRguktRoll) {
       return {
         isValid: false,
         reason: 'This looks like the ID card Front. Please upload the Back side.',
@@ -477,14 +601,15 @@ export function verifyIdCardText(rawText, side = 'front', expectedRollNumber = '
 
 /**
  * Verifies an uploaded College ID card photo (Front or Back) via OCR.
- * For Back side, also returns the extracted parent mobile number in the same pass.
+ * For Back side, strictly requires extracting a valid parent mobile number,
+ * and runs a cropped contrast-stretched rescue pass if the first two passes miss it.
  */
 export async function verifyAndScanIdCard(source, side = 'front', expectedRollNumber = '') {
   if (!source) {
     return { isValid: false, reason: 'No image selected.', parentPhones: [] };
   }
 
-  const canvases = await prepareOcrCanvases(source);
+  const { canvases, img } = await prepareOcrBundle(source);
   const worker = await getOcrWorker();
   const texts = [];
   const candidates = [];
@@ -498,18 +623,82 @@ export async function verifyAndScanIdCard(source, side = 'front', expectedRollNu
     }
   }
 
-  const combinedText = texts.join('\n');
-  const check = verifyIdCardText(combinedText, side, expectedRollNumber);
-  const parentPhones =
-    side === 'back' && check.isValid
+  let combinedText = texts.join('\n');
+  let check = verifyIdCardText(combinedText, side, expectedRollNumber);
+  let parentPhones =
+    side === 'back'
       ? rankAndDedupeCandidates(candidates, { parentOnly: true })
       : [];
+
+  // Rescue pass for ID Back when dark header/glare hides the small printed parent mobile number
+  if (side === 'back' && parentPhones.length === 0 && img) {
+    try {
+      const rescueCanvas = buildCroppedStretchCanvas(img, 0.2);
+      const rescueResult = await worker.recognize(rescueCanvas);
+      const rescueText = rescueResult?.data?.text || '';
+      if (rescueText) {
+        texts.push(rescueText);
+        combinedText = texts.join('\n');
+        candidates.push(...extractLineCandidates(rescueResult?.data, canvases.length));
+        check = verifyIdCardText(combinedText, side, expectedRollNumber);
+        parentPhones = rankAndDedupeCandidates(candidates, { parentOnly: true });
+      }
+    } catch {
+      // Non-fatal: fall through to strict missing-phone check below
+    }
+  }
+
+  if (side === 'back' && !check.isValid) {
+    return { isValid: false, reason: check.reason, parentPhones: [] };
+  }
+
+  if (side === 'back' && parentPhones.length === 0) {
+    return {
+      isValid: false,
+      reason: 'Parent mobile number not found on ID Back. Upload a clearer, well-lit photo of the back side.',
+      parentPhones: [],
+    };
+  }
 
   return {
     isValid: check.isValid,
     reason: check.reason,
     parentPhones,
   };
+}
+
+/**
+ * Fast perceptual comparison to block uploading the exact same photo as both
+ * ID Front and ID Back.
+ */
+export async function areImagesLikelySame(dataUrlA, dataUrlB) {
+  if (!dataUrlA || !dataUrlB) return false;
+  if (dataUrlA === dataUrlB) return true;
+  try {
+    const [imgA, imgB] = await Promise.all([loadImage(dataUrlA), loadImage(dataUrlB)]);
+    const sample = (img) => {
+      const c = document.createElement('canvas');
+      c.width = 16;
+      c.height = 16;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, 16, 16);
+      const data = ctx.getImageData(0, 0, 16, 16).data;
+      const gray = new Uint8Array(256);
+      for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
+        gray[p] = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+      }
+      return gray;
+    };
+    const gA = sample(imgA);
+    const gB = sample(imgB);
+    let totalDiff = 0;
+    for (let i = 0; i < 256; i += 1) {
+      totalDiff += Math.abs(gA[i] - gB[i]);
+    }
+    return totalDiff / 256 < 8;
+  } catch {
+    return false;
+  }
 }
 
 /**
