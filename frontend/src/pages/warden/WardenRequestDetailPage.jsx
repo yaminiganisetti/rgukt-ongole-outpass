@@ -6,7 +6,12 @@ import { OutpassTimeline } from '../../components/outpass/OutpassTimeline';
 import { IdCardPreviewGrid } from '../../components/outpass/IdCardPreviewGrid';
 import { Alert, Badge, Spinner } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
-import { extractPhonesFromImage, formatPhoneDisplay, normalizePhoneList } from '../../lib/phoneOcr';
+import {
+  extractParentPhoneFromIdBack,
+  extractUndertakingPhones,
+  formatPhoneDisplay,
+  normalizePhoneList,
+} from '../../lib/phoneOcr';
 import { formatCategoryLabel, formatDateTimeIST, getStatusMeta } from '../../lib/format';
 
 export function WardenRequestDetailPage() {
@@ -108,19 +113,16 @@ export function WardenRequestDetailPage() {
 
   async function handleExtractPhonesFromDocs() {
     if (!data) return;
-    const frontUrl = data.student?.idCardFrontUrl || data.idCardFrontUrl;
     const backUrl = data.student?.idCardBackUrl || data.idCardBackUrl;
     const undertakingUrl = data.student?.undertakingLetterUrl;
-    if (!frontUrl && !backUrl && !undertakingUrl) return;
+    if (!backUrl && !undertakingUrl) return;
 
     setExtractingPhones(true);
     setExtractMsg('');
     setDecisionError('');
     try {
-      const idNums = [];
-      if (frontUrl) idNums.push(...(await extractPhonesFromImage(frontUrl)));
-      if (backUrl) idNums.push(...(await extractPhonesFromImage(backUrl)));
-      const undNums = undertakingUrl ? await extractPhonesFromImage(undertakingUrl) : [];
+      const idNums = backUrl ? await extractParentPhoneFromIdBack(backUrl) : [];
+      const undNums = undertakingUrl ? await extractUndertakingPhones(undertakingUrl) : [];
 
       const extractedIdPhones = normalizePhoneList(idNums);
       const extractedUndertakingPhones = normalizePhoneList(undNums);

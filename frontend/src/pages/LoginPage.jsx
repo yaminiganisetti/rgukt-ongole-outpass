@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import {
   ArrowLeft,
   Building2,
+  Camera,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -14,19 +15,23 @@ import {
   Lock,
   Mail,
   Phone,
-  Plus,
   ScanLine,
   Settings,
   ShieldCheck,
   Trash2,
   Upload,
   User,
-  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api, extractApiError } from '../lib/api';
 import { compressIdCardImage, estimateDataUrlKB } from '../lib/imageUtils';
-import { extractPhonesFromImage, formatPhoneDisplay, normalizePhoneList } from '../lib/phoneOcr';
+import {
+  extractParentPhoneFromIdBack,
+  extractUndertakingPhones,
+  formatPhoneDisplay,
+  normalizePhoneList,
+} from '../lib/phoneOcr';
+import { CameraCaptureModal } from '../components/ui/CameraCaptureModal';
 import {
   ACADEMIC_YEAR_OPTIONS,
   loginSchema,
@@ -86,11 +91,10 @@ export function LoginPage() {
   const [idCardFront, setIdCardFront] = useState('');
   const [idCardBack, setIdCardBack] = useState('');
   const [undertakingLetter, setUndertakingLetter] = useState('');
-  const [idFrontPhones, setIdFrontPhones] = useState([]);
   const [idBackPhones, setIdBackPhones] = useState([]);
   const [undertakingPhones, setUndertakingPhones] = useState([]);
   const [scanningDoc, setScanningDoc] = useState(null);
-  const [manualPhoneInput, setManualPhoneInput] = useState('');
+  const [cameraField, setCameraField] = useState(null); // 'front' | 'back' | 'undertaking' | null
   const [docError, setDocError] = useState('');
   const [compressingDoc, setCompressingDoc] = useState(null);
 
@@ -178,20 +182,24 @@ export function LoginPage() {
       else setUndertakingLetter(dataUrl);
       setCompressingDoc(null);
 
-      // Extract phone numbers client-side from original high-res photo (non-blocking)
+      // Extract ONLY parent phone from ID Back, and all mobile numbers from Undertaking.
+      // ID Front is intentionally NOT scanned.
+      if (field === 'front') return;
+
       setScanningDoc(field);
       try {
-        const extracted = await extractPhonesFromImage(file);
-        if (field === 'front') {
-          setIdFrontPhones(extracted);
-        } else if (field === 'back') {
-          setIdBackPhones(extracted);
-        } else {
-          setUndertakingPhones(extracted);
-        }
-        const currentParent = registerForm.getValues('emergencyContact')?.trim();
-        if (!currentParent && extracted.length > 0 && (field === 'back' || field === 'front' || field === 'undertaking')) {
-          registerForm.setValue('emergencyContact', extracted[0], { shouldValidate: true });
+        if (field === 'back') {
+          const parentNums = await extractParentPhoneFromIdBack(file);
+          setIdBackPhones(parentNums);
+          if (parentNums.length > 0) {
+            registerForm.setValue('emergencyContact', parentNums[0], { shouldValidate: true });
+          }
+        } else if (field === 'undertaking') {
+          const mobileNums = await extractUndertakingPhones(file);
+          setUndertakingPhones(mobileNums);
+          if (!registerForm.getValues('emergencyContact')?.trim() && mobileNums.length > 0) {
+            registerForm.setValue('emergencyContact', mobileNums[0], { shouldValidate: true });
+          }
         }
       } catch {
         // OCR failure should never block account creation
@@ -202,13 +210,6 @@ export function LoginPage() {
       setDocError(err?.message || 'Unable to process image.');
       setCompressingDoc(null);
     }
-  }
-
-  function addManualUndertakingPhone() {
-    const cleaned = normalizePhoneList([manualPhoneInput]);
-    if (!cleaned.length) return;
-    setUndertakingPhones((prev) => normalizePhoneList([...prev, ...cleaned]));
-    setManualPhoneInput('');
   }
 
   async function onLoginSubmit(values) {
@@ -242,7 +243,7 @@ export function LoginPage() {
       return;
     }
     try {
-      const extractedIdPhones = normalizePhoneList([...idFrontPhones, ...idBackPhones]);
+      const extractedIdPhones = normalizePhoneList(idBackPhones);
       const extractedUndertakingPhones = normalizePhoneList(undertakingPhones);
       const user = await registerStudent({
         fullName: values.fullName,
@@ -746,17 +747,14 @@ export function LoginPage() {
                         key: 'front',
                         label: 'ID Front',
                         value: idCardFront,
-                        icon: Upload,
-                        clear: () => {
-                          setIdCardFront('');
-                          setIdFrontPhones([]);
-                        },
+                        icon: IdCard,
+                        clear: () => setIdCardFront(''),
                       },
                       {
                         key: 'back',
                         label: 'ID Back',
                         value: idCardBack,
-                        icon: Upload,
+                        icon: IdCard,
                         clear: () => {
                           setIdCardBack('');
                           setIdBackPhones([]);
@@ -782,7 +780,7 @@ export function LoginPage() {
                         <div
                           key={doc.key}
                           className={`rounded-lg border border-dashed bg-white p-2 flex flex-col justify-between gap-1.5 transition-colors ${
-                            doc.value ? 'border-emerald-300' : 'border-slate-300 hover:border-brand-400'
+                            doc.value ? 'border-emerald-300' : 'border-slate-300'
                           }`}
                         >
                           {doc.value ? (
@@ -806,134 +804,114 @@ export function LoginPage() {
                               </div>
                             </>
                           ) : (
-                            <label className="flex flex-col items-center justify-center py-3 px-1 text-center cursor-pointer rounded transition-colors hover:bg-brand-50/40">
-                              {compressingDoc === doc.key ? (
-                                <Spinner size="sm" />
-                              ) : (
-                                <Icon className="h-4 w-4 text-slate-500 mb-1" />
-                              )}
-                              <span className="text-[11px] font-semibold text-slate-700">{doc.label}</span>
-                              <input
-                                type="file"
-                                accept="image/jpeg,image/png,image/webp"
-                                className="sr-only"
-                                onChange={(e) => {
-                                  const file = e.target.files?.[0];
-                                  e.target.value = '';
-                                  handleDocUpload(doc.key, file);
-                                }}
-                              />
-                            </label>
+                            <div className="flex flex-col items-center justify-center py-2 px-1 gap-2">
+                              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+                                {compressingDoc === doc.key ? (
+                                  <Spinner size="sm" />
+                                ) : (
+                                  <Icon className="h-3.5 w-3.5 text-slate-500" />
+                                )}
+                                <span>{doc.label}</span>
+                              </div>
+                              <div className="grid grid-cols-2 gap-1.5 w-full">
+                                <button
+                                  type="button"
+                                  onClick={() => setCameraField(doc.key)}
+                                  className="inline-flex items-center justify-center gap-1 rounded-md border border-brand-200 bg-brand-50/70 px-1.5 py-1.5 text-[10px] font-semibold text-brand-800 hover:bg-brand-100 transition-colors"
+                                >
+                                  <Camera className="h-3 w-3 shrink-0" />
+                                  <span>Camera</span>
+                                </button>
+                                <label className="inline-flex items-center justify-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer transition-colors">
+                                  <Upload className="h-3 w-3 shrink-0" />
+                                  <span>File</span>
+                                  <input
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp"
+                                    className="sr-only"
+                                    onChange={(e) => {
+                                      const file = e.target.files?.[0];
+                                      e.target.value = '';
+                                      handleDocUpload(doc.key, file);
+                                    }}
+                                  />
+                                </label>
+                              </div>
+                            </div>
                           )}
                         </div>
                       );
                     })}
                   </div>
 
-                  {/* Extracted Phone Numbers Preview */}
-                  {(scanningDoc ||
-                    idFrontPhones.length > 0 ||
-                    idBackPhones.length > 0 ||
-                    undertakingPhones.length > 0 ||
-                    (selectedGender === 'FEMALE' && undertakingLetter)) && (
+                  {/* Extracted Phone Numbers (Read-only — ID Back parent number + Undertaking mobile numbers) */}
+                  {(scanningDoc || idBackPhones.length > 0 || undertakingPhones.length > 0) && (
                     <div className="pt-2 border-t border-surface-border space-y-2">
                       {scanningDoc && (
                         <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-brand-700">
                           <Spinner size="sm" />
                           <span>
-                            Extracting numbers from{' '}
-                            {scanningDoc === 'front'
-                              ? 'ID Front'
-                              : scanningDoc === 'back'
-                                ? 'ID Back'
-                                : 'Undertaking'}
-                            ...
+                            {scanningDoc === 'back'
+                              ? 'Reading parent number from ID Back...'
+                              : 'Reading mobile numbers from Undertaking...'}
                           </span>
                         </div>
                       )}
 
-                      {normalizePhoneList([...idFrontPhones, ...idBackPhones]).length > 0 && (
+                      {idBackPhones.length > 0 && (
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-[10px] font-semibold uppercase text-surface-muted mr-0.5">
-                            ID:
+                            Parent (ID Back):
                           </span>
-                          {normalizePhoneList([...idFrontPhones, ...idBackPhones]).map((num) => (
+                          {idBackPhones.map((num) => (
                             <span
                               key={`id-${num}`}
-                              className="inline-flex items-center gap-1 rounded-full bg-white border border-emerald-200 px-2 py-0.5 text-[11px] font-medium text-emerald-800"
+                              className="inline-flex items-center gap-1 rounded-full bg-white border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 tabular-nums"
                             >
                               <Phone className="h-3 w-3" />
                               {formatPhoneDisplay(num)}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setIdFrontPhones((prev) => prev.filter((p) => p !== num));
-                                  setIdBackPhones((prev) => prev.filter((p) => p !== num));
-                                }}
-                                aria-label={`Remove ${num}`}
-                                className="text-slate-400 hover:text-red-700"
-                              >
-                                <X className="h-3 w-3" />
-                              </button>
                             </span>
                           ))}
                         </div>
                       )}
 
-                      {(undertakingPhones.length > 0 || (selectedGender === 'FEMALE' && undertakingLetter)) && (
-                        <div className="space-y-1.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[10px] font-semibold uppercase text-surface-muted mr-0.5">
-                              Undertaking:
-                            </span>
-                            {undertakingPhones.map((num) => (
-                              <span
-                                key={`und-${num}`}
-                                className="inline-flex items-center gap-1 rounded-full bg-white border border-brand-200 px-2 py-0.5 text-[11px] font-medium text-brand-800"
-                              >
-                                <Phone className="h-3 w-3" />
-                                {formatPhoneDisplay(num)}
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setUndertakingPhones((prev) => prev.filter((p) => p !== num))
-                                  }
-                                  aria-label={`Remove ${num}`}
-                                  className="text-slate-400 hover:text-red-700"
-                                >
-                                  <X className="h-3 w-3" />
-                                </button>
-                              </span>
-                            ))}
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="tel"
-                              value={manualPhoneInput}
-                              onChange={(e) => setManualPhoneInput(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  addManualUndertakingPhone();
-                                }
-                              }}
-                              placeholder="Add missed number"
-                              className="input-field py-1 px-2.5 text-[11px] max-w-[160px]"
-                            />
-                            <button
-                              type="button"
-                              onClick={addManualUndertakingPhone}
-                              className="inline-flex items-center gap-1 rounded-lg border border-surface-border bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                      {undertakingPhones.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] font-semibold uppercase text-surface-muted mr-0.5">
+                            Undertaking:
+                          </span>
+                          {undertakingPhones.map((num) => (
+                            <span
+                              key={`und-${num}`}
+                              className="inline-flex items-center gap-1 rounded-full bg-white border border-brand-200 px-2.5 py-0.5 text-[11px] font-semibold text-brand-800 tabular-nums"
                             >
-                              <Plus className="h-3 w-3" />
-                              Add
-                            </button>
-                          </div>
+                              <Phone className="h-3 w-3" />
+                              {formatPhoneDisplay(num)}
+                            </span>
+                          ))}
                         </div>
                       )}
                     </div>
                   )}
                 </div>
+
+                <CameraCaptureModal
+                  open={Boolean(cameraField)}
+                  title={
+                    cameraField === 'front'
+                      ? 'Capture ID Front'
+                      : cameraField === 'back'
+                        ? 'Capture ID Back'
+                        : 'Capture Undertaking'
+                  }
+                  aspectClass={cameraField === 'undertaking' ? 'aspect-[3/4]' : 'aspect-[16/10]'}
+                  onCapture={(file) => {
+                    const targetField = cameraField;
+                    setCameraField(null);
+                    if (targetField) handleDocUpload(targetField, file);
+                  }}
+                  onClose={() => setCameraField(null)}
+                />
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>

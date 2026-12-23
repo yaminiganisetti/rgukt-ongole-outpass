@@ -10,7 +10,12 @@ import { api, extractApiError } from '../../lib/api';
 import { compressIdCardImage } from '../../lib/imageUtils';
 import { ACADEMIC_YEAR_OPTIONS } from '../../lib/authSchemas';
 import { contactProfileSchema } from '../../lib/outpassSchemas';
-import { extractPhonesFromImage, formatPhoneDisplay, normalizePhoneList } from '../../lib/phoneOcr';
+import {
+  extractParentPhoneFromIdBack,
+  extractUndertakingPhones,
+  formatPhoneDisplay,
+  normalizePhoneList,
+} from '../../lib/phoneOcr';
 
 export function StudentProfilePage() {
   const { reloadProfile } = useAuth();
@@ -101,18 +106,26 @@ export function StudentProfilePage() {
       else setNewUndertaking(dataUrl);
       setUploadingDoc(null);
 
+      // Extract ONLY parent number from ID Back and mobile numbers from Undertaking
+      if (field === 'front') return;
+
       setScanningDoc(field);
       try {
-        const found = await extractPhonesFromImage(file);
-        if (found.length > 0) {
-          setPhonesTouched(true);
-          if (field === 'undertaking') {
-            setUndPhones((prev) => normalizePhoneList([...prev, ...found]));
-          } else {
-            setIdPhones((prev) => normalizePhoneList([...prev, ...found]));
+        if (field === 'back') {
+          const parentNums = await extractParentPhoneFromIdBack(file);
+          if (parentNums.length > 0) {
+            setPhonesTouched(true);
+            setIdPhones(parentNums);
+            setValue('emergencyContact', parentNums[0], { shouldValidate: true });
           }
-          if (!getValues('emergencyContact')?.trim()) {
-            setValue('emergencyContact', found[0], { shouldValidate: true });
+        } else if (field === 'undertaking') {
+          const found = await extractUndertakingPhones(file);
+          if (found.length > 0) {
+            setPhonesTouched(true);
+            setUndPhones(found);
+            if (!getValues('emergencyContact')?.trim()) {
+              setValue('emergencyContact', found[0], { shouldValidate: true });
+            }
           }
         }
       } catch {
