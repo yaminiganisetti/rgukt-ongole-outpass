@@ -14,6 +14,7 @@ function createAdminRouter({ controller, adminController, schedulerController, a
   if (adminController) {
     router.post('/users', validate(createUserSchema), adminController.createUser);
     router.put('/users/:id', validate(uuidParamSchema, 'params'), validate(updateUserSchema), adminController.updateUser);
+    router.delete('/users/:id', validate(uuidParamSchema, 'params'), adminController.deleteUser);
     router.post('/users/:id/reset-password', validate(uuidParamSchema, 'params'), validate(adminResetPasswordSchema), adminController.resetPassword);
     router.post('/students/import', validate(bulkImportStudentsSchema), adminController.importStudents);
 

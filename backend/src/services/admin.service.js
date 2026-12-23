@@ -610,9 +610,124 @@ function createAdminService(prisma, auditService) {
     return getWardenDutyRoster();
   }
 
+  async function deleteUser({ userId, actor, req }) {
+    if (userId === actor.userId) {
+      throw new AppError(400, 'SELF_DELETION_FORBIDDEN', 'You cannot delete your own account');
+    }
+
+    const target = await prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        studentProfile: { select: { id: true } },
+        parentProfile: { select: { id: true } },
+        staffProfile: { select: { id: true } },
+      },
+    });
+    if (!target || target.deletedAt) {
+      throw new AppError(404, 'USER_NOT_FOUND', 'User account not found');
+    }
+
+    const [outpassCount, movementAsStudentCount, movementAsStaffCount, approvalCount] = await Promise.all([
+      target.studentProfile
+        ? prisma.outpassRequest.count({ where: { studentId: target.studentProfile.id } })
+        : Promise.resolve(0),
+      target.studentProfile
+        ? prisma.movementLog.count({ where: { studentId: target.studentProfile.id } })
+        : Promise.resolve(0),
+      target.staffProfile
+        ? prisma.movementLog.count({ where: { scannedByStaffId: target.staffProfile.id } })
+        : Promise.resolve(0),
+      prisma.approval.count({ where: { actorUserId: userId } }),
+    ]);
+
+    const hasHistory =
+      outpassCount + movementAsStudentCount + movementAsStaffCount + approvalCount > 0;
+    const now = new Date();
+
+    if (hasHistory) {
+      // Preserve immutable institutional movement/outpass/approval records via soft delete
+      await prisma.$transaction(async (tx) => {
+        await tx.session.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: now, revokeReason: 'ADMIN_DELETED' },
+        });
+        await tx.user.update({
+          where: { id: userId },
+          data: { isActive: false, deletedAt: now },
+        });
+        if (target.studentProfile) {
+          await tx.student.update({
+            where: { id: target.studentProfile.id },
+            data: { deletedAt: now },
+          });
+        }
+        if (target.parentProfile) {
+          await tx.parent.update({
+            where: { id: target.parentProfile.id },
+            data: { deletedAt: now },
+          });
+        }
+        if (target.staffProfile) {
+          await tx.staff.update({
+            where: { id: target.staffProfile.id },
+            data: { deletedAt: now, isOnDuty: false },
+          });
+          await tx.staffAssignment.updateMany({
+            where: { staffId: target.staffProfile.id, isActive: true },
+            data: { isActive: false, revokedAt: now },
+          });
+        }
+      });
+    } else {
+      // No historical movement/approval records: permanently delete user and free email/phone/ID
+      await prisma.$transaction(async (tx) => {
+        await tx.session.deleteMany({ where: { userId } });
+        await tx.passwordResetToken.deleteMany({ where: { userId } });
+        await tx.notification.deleteMany({ where: { userId } });
+        if (target.studentProfile) {
+          await tx.guardianLink.deleteMany({ where: { studentId: target.studentProfile.id } });
+          await tx.digitalPass.deleteMany({ where: { studentId: target.studentProfile.id } });
+          await tx.student.delete({ where: { id: target.studentProfile.id } });
+        }
+        if (target.parentProfile) {
+          await tx.guardianLink.deleteMany({ where: { parentId: target.parentProfile.id } });
+          await tx.parent.delete({ where: { id: target.parentProfile.id } });
+        }
+        if (target.staffProfile) {
+          await tx.staffAssignment.deleteMany({ where: { staffId: target.staffProfile.id } });
+          if (tx.wardenDutyLog?.deleteMany) {
+            await tx.wardenDutyLog.deleteMany({ where: { staffId: target.staffProfile.id } });
+          }
+          await tx.staff.delete({ where: { id: target.staffProfile.id } });
+        }
+        await tx.user.delete({ where: { id: userId } });
+      });
+    }
+
+    await auditService.log({
+      actorUserId: actor.userId,
+      actorRole: actor.role,
+      action: 'ADMIN_USER_DELETED',
+      entityType: 'USER',
+      entityId: userId,
+      oldValues: { email: target.email, role: target.role, fullName: target.fullName },
+      newValues: { mode: hasHistory ? 'soft' : 'hard' },
+      req,
+    });
+
+    return {
+      deletedId: userId,
+      mode: hasHistory ? 'soft' : 'hard',
+      message: hasHistory
+        ? 'Account removed (past movement records preserved).'
+        : 'Account permanently deleted.',
+    };
+  }
+
   return {
     createUser,
     updateUser,
+    deleteUser,
     adminResetPassword,
     bulkImportStudents,
     listHostels,

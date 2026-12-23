@@ -12,6 +12,12 @@ function createAdminController(adminService) {
         return sendSuccess(res, await adminService.updateUser({ userId: req.params.id, payload: req.body, actor: req.auth, req }), 'User account updated');
       } catch (err) { return next(err); }
     },
+    deleteUser: async (req, res, next) => {
+      try {
+        const result = await adminService.deleteUser({ userId: req.params.id, actor: req.auth, req });
+        return sendSuccess(res, result, result.message);
+      } catch (err) { return next(err); }
+    },
     resetPassword: async (req, res, next) => {
       try {
         return sendSuccess(res, await adminService.adminResetPassword({ userId: req.params.id, newPassword: req.body.newPassword, actor: req.auth, req }), 'Password reset completed');

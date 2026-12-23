@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Eye, EyeOff, Search, Upload, UserPlus, Users } from 'lucide-react';
+import { Eye, EyeOff, Search, Trash2, Upload, UserPlus, Users } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Alert, Badge, EmptyState, Spinner } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
@@ -16,6 +17,8 @@ export function AdminUsersPage() {
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   const [busyId, setBusyId] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   const [showCreate, setShowCreate] = useState(false);
   const [showCreatePassword, setShowCreatePassword] = useState(false);
@@ -71,6 +74,25 @@ export function AdminUsersPage() {
       setError(extractApiError(err, 'Unable to update account status.'));
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function confirmDeleteUser() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setError('');
+    setFeedback('');
+    try {
+      const res = await api.delete(`/admin/users/${deleteTarget.id}`);
+      setUsers((prev) => prev.filter((u) => u.id !== deleteTarget.id));
+      setPagination((prev) => ({ ...prev, total: Math.max(0, prev.total - 1) }));
+      setFeedback(res.data?.message || `${deleteTarget.fullName} deleted.`);
+      setDeleteTarget(null);
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to delete account.'));
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -230,9 +252,21 @@ export function AdminUsersPage() {
                         <td className="py-3 pr-4 whitespace-nowrap"><Badge tone={u.isActive ? 'success' : 'danger'}>{u.isActive ? 'Active' : 'Deactivated'}</Badge></td>
                         <td className="py-3 pr-4 text-surface-muted whitespace-nowrap">{formatDateTimeIST(u.lastLoginAt)}</td>
                         <td className="py-3 text-right whitespace-nowrap">
-                          <button type="button" disabled={isSelf || busyId === u.id} onClick={() => toggleStatus(u)} className={`py-1.5 px-3 text-xs ${u.isActive ? 'btn-secondary text-red-700' : 'btn-primary'}`}>
-                            {busyId === u.id ? 'Updating...' : u.isActive ? 'Deactivate' : 'Activate'}
-                          </button>
+                          <div className="inline-flex items-center gap-2">
+                            <button type="button" disabled={isSelf || busyId === u.id} onClick={() => toggleStatus(u)} className={`py-1.5 px-3 text-xs ${u.isActive ? 'btn-secondary text-amber-800' : 'btn-primary'}`}>
+                              {busyId === u.id ? 'Updating...' : u.isActive ? 'Deactivate' : 'Activate'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isSelf || busyId === u.id}
+                              onClick={() => setDeleteTarget(u)}
+                              className="btn-secondary py-1.5 px-2.5 text-xs text-red-700 hover:bg-red-50"
+                              aria-label={`Delete ${u.fullName}`}
+                              title="Delete account"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -251,6 +285,17 @@ export function AdminUsersPage() {
           </>
         )}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title={`Delete ${deleteTarget?.fullName || 'account'}?`}
+        description="Accounts with no history are permanently deleted. Accounts with past outpass or movement logs are deactivated and hidden while preserving records."
+        confirmLabel="Delete"
+        tone="danger"
+        loading={deleting}
+        onConfirm={confirmDeleteUser}
+        onClose={() => setDeleteTarget(null)}
+      />
     </AppShell>
   );
 }
