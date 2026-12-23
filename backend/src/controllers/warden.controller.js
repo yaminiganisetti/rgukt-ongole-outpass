@@ -17,6 +17,8 @@ function createWardenController(wardenService) {
           userId: req.auth.userId,
           isOnDuty: req.body.isOnDuty,
           note: req.body.note,
+          dutyStartsAt: req.body.dutyStartsAt,
+          dutyEndsAt: req.body.dutyEndsAt,
           changedByUserId: req.auth.userId,
           actorRole: 'WARDEN',
           req,

@@ -331,6 +331,8 @@ model Staff {
   shiftInfo     String?   @map("shift_info") @db.VarChar(100)
   isOnDuty      Boolean   @default(false) @map("is_on_duty")
   dutyUpdatedAt DateTime? @map("duty_updated_at") @db.Timestamptz(3)
+  dutyStartsAt  DateTime? @map("duty_starts_at") @db.Timestamptz(3)
+  dutyEndsAt    DateTime? @map("duty_ends_at") @db.Timestamptz(3)
   dutyNote      String?   @map("duty_note") @db.VarChar(200)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)

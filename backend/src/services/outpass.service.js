@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { AppError } = require('../utils/errors');
+const { autoExpireWardenDuties } = require('./warden-duty.helper');
 const {
   STUDENT_CANCELLABLE_STATUSES,
   ACTIVE_OUTPASS_STATUSES,
@@ -127,6 +128,7 @@ function createOutpassService(prisma, auditService, notificationService) {
   }
 
   async function createOutpass({ userId, payload, req }) {
+    await autoExpireWardenDuties(prisma);
     const student = await getStudentByUserId(userId);
     const rules = await loadRules();
 

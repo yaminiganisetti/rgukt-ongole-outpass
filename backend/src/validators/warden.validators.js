@@ -61,10 +61,34 @@ const wardenReportQuerySchema = z.object({
   to: z.string().optional(),
 });
 
-const wardenDutyUpdateSchema = z.object({
-  isOnDuty: z.boolean(),
-  note: z.string().trim().max(200, 'Duty note must not exceed 200 characters').optional().nullable(),
-});
+const wardenDutyUpdateSchema = z
+  .object({
+    isOnDuty: z.boolean(),
+    note: z.string().trim().max(200, 'Duty note must not exceed 200 characters').optional().nullable(),
+    dutyStartsAt: z.string().datetime({ offset: true }).optional().nullable(),
+    dutyEndsAt: z.string().datetime({ offset: true }).optional().nullable(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.isOnDuty && (data.dutyStartsAt || data.dutyEndsAt)) {
+      if (!data.dutyStartsAt || !data.dutyEndsAt) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['dutyEndsAt'],
+          message: 'Provide both start time and end duty time',
+        });
+        return;
+      }
+      const start = new Date(data.dutyStartsAt);
+      const end = new Date(data.dutyEndsAt);
+      if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['dutyEndsAt'],
+          message: 'End duty time must be after start time',
+        });
+      }
+    }
+  });
 
 const wardenSavePhonesSchema = z.object({
   extractedIdPhones: z.array(z.string().trim().regex(/^\+?[0-9]{10,15}$/)).max(20).optional(),

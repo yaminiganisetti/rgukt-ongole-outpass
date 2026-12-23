@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const { AppError } = require('../utils/errors');
 const { createPassQrArtifacts } = require('../utils/qr');
+const { autoExpireWardenDuties } = require('./warden-duty.helper');
 const {
   ACTIVE_OUTPASS_STATUSES,
   assertTransition,
@@ -799,6 +800,7 @@ function createWardenService(prisma, auditService, notificationService) {
   }
 
   async function getDutyStatus({ userId }) {
+    await autoExpireWardenDuties(prisma);
     const { staff, assignedBlockIds, assignedHostels } = await getWardenScope(userId);
     const [dutyLogs, onDutyPeersCount, unassignedWaitingCount] = await Promise.all([
       prisma.wardenDutyLog?.findMany
@@ -838,6 +840,8 @@ function createWardenService(prisma, auditService, notificationService) {
       employeeCode: staff.employeeCode,
       isOnDuty: Boolean(staff.isOnDuty),
       dutyUpdatedAt: staff.dutyUpdatedAt || null,
+      dutyStartsAt: staff.dutyStartsAt || null,
+      dutyEndsAt: staff.dutyEndsAt || null,
       dutyNote: staff.dutyNote || null,
       assignedHostels,
       onDutyWardensCount: onDutyPeersCount,
@@ -846,16 +850,43 @@ function createWardenService(prisma, auditService, notificationService) {
     };
   }
 
-  async function updateDutyStatus({ userId, isOnDuty, note, changedByUserId, actorRole = 'WARDEN', req }) {
+  async function updateDutyStatus({
+    userId,
+    isOnDuty,
+    note,
+    dutyStartsAt,
+    dutyEndsAt,
+    changedByUserId,
+    actorRole = 'WARDEN',
+    req,
+  }) {
+    await autoExpireWardenDuties(prisma);
     const { staff, assignedBlockIds } = await getWardenScope(userId);
     const now = new Date();
     const cleanNote = note?.trim() || null;
+
+    let startDate = null;
+    let endDate = null;
+    if (isOnDuty) {
+      if (dutyStartsAt && dutyEndsAt) {
+        startDate = new Date(dutyStartsAt);
+        endDate = new Date(dutyEndsAt);
+        if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime()) || endDate <= startDate) {
+          throw new AppError(400, 'INVALID_DUTY_TIME', 'End duty time must be after start time.');
+        }
+        if (endDate <= now) {
+          throw new AppError(400, 'DUTY_END_IN_PAST', 'End duty time must be in the future.');
+        }
+      }
+    }
 
     await prisma.staff.update({
       where: { id: staff.id },
       data: {
         isOnDuty: Boolean(isOnDuty),
         dutyUpdatedAt: now,
+        dutyStartsAt: isOnDuty ? startDate : null,
+        dutyEndsAt: isOnDuty ? endDate : null,
         dutyNote: cleanNote,
       },
     });

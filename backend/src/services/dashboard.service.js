@@ -1,4 +1,5 @@
 const { AppError } = require('../utils/errors');
+const { autoExpireWardenDuties } = require('./warden-duty.helper');
 
 function createDashboardService(prisma) {
   async function getStudentDashboard(userId) {
@@ -157,6 +158,7 @@ function createDashboardService(prisma) {
   }
 
   async function getWardenDashboard(userId) {
+    await autoExpireWardenDuties(prisma);
     const staff = await prisma.staff.findUnique({
       where: { userId },
       include: {
@@ -230,6 +232,8 @@ function createDashboardService(prisma) {
         email: staff.user.email,
         isOnDuty: Boolean(staff.isOnDuty),
         dutyUpdatedAt: staff.dutyUpdatedAt || null,
+        dutyStartsAt: staff.dutyStartsAt || null,
+        dutyEndsAt: staff.dutyEndsAt || null,
         dutyNote: staff.dutyNote || null,
         onDutyWardensCount: onDutyPeersCount,
         assignedHostels: staff.assignments.map((a) => a.hostelBlock).filter(Boolean),

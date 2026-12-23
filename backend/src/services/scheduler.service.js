@@ -7,6 +7,7 @@
 
 const logger = require('../config/logger');
 const { assertTransition } = require('./outpass-state.service');
+const { autoExpireWardenDuties } = require('./warden-duty.helper');
 
 function createSchedulerService(prisma, auditService, notificationService, parentService) {
   async function detectOverdueOutpasses({ actorUserId = null, actorRole = null, req = null } = {}) {
@@ -117,14 +118,16 @@ function createSchedulerService(prisma, auditService, notificationService, paren
 
     const runCycle = async () => {
       try {
-        const [overdueRes, timeoutRes] = await Promise.all([
+        const [overdueRes, timeoutRes, expiredDutyCount] = await Promise.all([
           detectOverdueOutpasses(),
           parentService ? parentService.processParentTimeouts() : { timedOutCount: 0 },
+          autoExpireWardenDuties(prisma),
         ]);
-        if (overdueRes.overdueCount || timeoutRes.timedOutCount) {
+        if (overdueRes.overdueCount || timeoutRes.timedOutCount || expiredDutyCount) {
           logger.info('Scheduler cycle processed events', {
             overdueCount: overdueRes.overdueCount,
             parentTimeoutCount: timeoutRes.timedOutCount,
+            expiredDutyCount,
           });
         }
       } catch (err) {
