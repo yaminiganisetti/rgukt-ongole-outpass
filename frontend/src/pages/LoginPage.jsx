@@ -291,6 +291,10 @@ export function LoginPage() {
       setDocError('Please upload valid Front and Back photos of your College ID card.');
       return;
     }
+    if (await areImagesLikelySame(idCardFront, idCardBack)) {
+      setDocError('ID Front and ID Back cannot be the same photo. Please upload both sides.');
+      return;
+    }
     if (idBackPhones.length === 0) {
       setDocError('Parent mobile number must be extracted from your ID Back. Please re-upload a clearer Back photo.');
       return;

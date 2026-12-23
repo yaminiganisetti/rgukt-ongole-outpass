@@ -717,29 +717,47 @@ function rankAndDedupeCandidates(allCandidates, { parentOnly = false, minSingleP
 const AADHAAR_DOC_REGEX = /\b(government\s+of\s+india|unique\s+identification|uidai|mera\s+aadhaar|aadhaar\s+no|aadhar\s+no)\b/i;
 const OTHER_GOVT_ID_REGEX = /\b(income\s+tax\s+department|permanent\s+account\s+number|election\s+commission\s+of\s+india|elector'?s?\s+photo|driving\s+licen[cs]e|motor\s+vehicles?)\b/i;
 
+// Strict RGUKT identity markers covering ALL campuses & ID card styles
+// (Ongole, Nuzvid, RK Valley/Idupulapaya, Srikakulam, Basar; PUC, B.Tech, M.Tech, old/new layouts)
+const STRICT_RGUKT_REGEX =
+  /\b(r\.?\s*g\.?\s*u\.?\s*k\.?\s*t|rajiv\s+gandhi|knowledge\s+technolog|rgukt[a-z]*\.ac\.in|rgukt\.in|ap\s*iiit|ongole|nuzvid|nuzividu|idupulapaya|r\.?\s*k\.?\s*valley|srikakulam|etcherla|basar|iiit[\s\-]*(ong|nuz|rkv|sklm|basar))\b/i;
+
+// Common non-RGUKT universities/colleges to reject if uploaded without RGUKT branding
+const NON_RGUKT_INSTITUTION_REGEX =
+  /\b(jntu|jntuh|jntuk|jntua|srm\s+(university|institute)|vit\s+university|vellore\s+institute|andhra\s+university|osmania\s+university|gitam|kl\s+university|klu|vignan|amrita|manipal|narayana\s+engineering|chaitanya\s+bharathi|cbit|bits\s+pilani|nit\s+|iit\s+(bombay|delhi|madras|kanpur|kharagpur|roorkee|guwahati|hyderabad|tirupati))\b/i;
+
 // Words shared on Front header (rarely present as main body of Back)
 const ID_UNIVERSITY_KEYWORDS = [
-  /\brgukt\b/i,
+  /\br\.?\s*g\.?\s*u\.?\s*k\.?\s*t\b/i,
   /\brajiv\s+gandhi\b/i,
   /\bongole\b/i,
+  /\bnuzvid\b|\bnuzividu\b/i,
+  /\bidupulapaya\b|\br\.?\s*k\.?\s*valley\b/i,
+  /\bsrikakulam\b|\betcherla\b/i,
+  /\bbasar\b/i,
   /\biiit\b/i,
   /\buniversity\b/i,
   /\bknowledge\b/i,
   /\btechnolog/i,
+  /\brgukt[a-z]*\.ac\.in\b|\brgukt\.in\b/i,
 ];
 
-// Distinctive Front-side keywords
+// Distinctive Front-side keywords across all RGUKT ID formats (PUC, E1-E4, M.Tech, old/new)
 const ID_FRONT_STRONG_KEYWORDS = [
   /\bidentity\b/i,
   /\bid\s*card\b/i,
+  /\bid\s*no\.?\b/i,
   /\bbranch\b/i,
   /\bb\.?\s*tech\b/i,
-  /\bpuc\b/i,
-  /\b(cse|ece|eee|mech|civil|chem|mme)\b/i,
+  /\bm\.?\s*tech\b|\bmtech\b/i,
+  /\bpuc\b|\bpuc[\s\-]*[12]\b|\bp[12]\b/i,
+  /\be[1-4]\b/i,
+  /\b(cse|ece|eee|mech|mechanical|civil|chem|chemical|mme|metallurg|it|ai|ds)\b/i,
   /\bbatch\b/i,
-  /\bvalid\b/i,
+  /\bvalid\b|\bvalidity\b|\bvalid\s*(upto|thru|till)\b/i,
   /\bdepartment\b|\bdept\.?\b/i,
   /\bacademic\b/i,
+  /\bprogramme?\b|\bcourse\b/i,
 ];
 
 // Distinctive Back-side keywords (excluding shared header words like rgukt/ongole/campus/principal)
@@ -762,12 +780,13 @@ const ID_BACK_STRONG_KEYWORDS = [
   /\bdist\.?\b|\bdistrict\b/i,
   /\bmandal\b/i,
   /\bvillage\b/i,
-  /\bandhra\b|\bprakasam\b|\btelangana\b/i,
-  /\bif\s+found\b|\breturn\s+to\b/i,
+  /\bandhra\b|\bprakasam\b|\btelangana\b|\bkrishna\b|\bguntur\b|\bkadapa\b|\bnirmal\b|\badilabad\b/i,
+  /\bif\s+found\b|\breturn\s+to\b|\bin\s+case\s+of\b/i,
 ];
 
 const BLOOD_GROUP_REGEX = /\b(A|B|AB|O)\s*[+\-\u2212]\b/;
-const RGUKT_ROLL_REGEX = /\b[osrn][0o\d]{2}[a-z0-9]{3,6}\b/i;
+// Matches any RGUKT campus roll number format (O=Ongole, S=Srikakulam, R=RK Valley, N=Nuzvid, B=Basar)
+const RGUKT_ROLL_REGEX = /\b[osrnb][0o\d]{2}[a-z0-9]{3,6}\b/i;
 
 function normalizeRollLike(str) {
   return String(str || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -785,8 +804,10 @@ function rollMatchesText(expectedRoll, text) {
 }
 
 /**
- * Verifies whether extracted OCR text looks like a real RGUKT / College ID card side.
- * Rejects selfies, blank images, random photos, govt IDs, and swapped Front/Back uploads.
+ * Verifies whether extracted OCR text looks like a real RGUKT ID card side
+ * (accepts ALL RGUKT campuses & card formats: Ongole, Nuzvid, RK Valley, Srikakulam, Basar;
+ * PUC, B.Tech, M.Tech, old/new horizontal/vertical layouts).
+ * Rejects non-RGUKT college IDs, selfies, blank images, govt IDs, and swapped Front/Back uploads.
  */
 export function verifyIdCardText(rawText, side = 'front', expectedRollNumber = '') {
   const text = normalizeTextForPhoneScan(rawText).trim();
@@ -795,24 +816,26 @@ export function verifyIdCardText(rawText, side = 'front', expectedRollNumber = '
   if (compactLen < 12) {
     return {
       isValid: false,
-      reason: `No readable ID card text found. Upload a clear photo of your ID ${side === 'front' ? 'Front' : 'Back'}.`,
+      reason: `No readable ID card text found. Upload a clear photo of your RGUKT ID ${side === 'front' ? 'Front' : 'Back'}.`,
     };
   }
 
   if (AADHAAR_DOC_REGEX.test(text)) {
     return {
       isValid: false,
-      reason: 'Please upload your college ID card, not an Aadhaar card.',
+      reason: 'Please upload your RGUKT ID card, not an Aadhaar card.',
     };
   }
 
   if (OTHER_GOVT_ID_REGEX.test(text)) {
     return {
       isValid: false,
-      reason: 'Please upload your RGUKT college ID card, not a PAN, Voter ID, or License.',
+      reason: 'Please upload your RGUKT ID card, not a PAN, Voter ID, or License.',
     };
   }
 
+  const hasRguktBrand = STRICT_RGUKT_REGEX.test(text);
+  const hasOtherInstitution = NON_RGUKT_INSTITUTION_REGEX.test(text) && !hasRguktBrand;
   const univScore = ID_UNIVERSITY_KEYWORDS.filter((re) => re.test(text)).length;
   const frontStrongScore = ID_FRONT_STRONG_KEYWORDS.filter((re) => re.test(text)).length;
   const backStrongScore = ID_BACK_STRONG_KEYWORDS.filter((re) => re.test(text)).length;
@@ -820,6 +843,13 @@ export function verifyIdCardText(rawText, side = 'front', expectedRollNumber = '
   const hasExpectedRoll = rollMatchesText(expectedRollNumber, text);
   const hasPhone = extractIndianPhonesFromText(text).length > 0;
   const hasBloodGroup = BLOOD_GROUP_REGEX.test(text);
+
+  if (hasOtherInstitution) {
+    return {
+      isValid: false,
+      reason: 'Only RGUKT ID cards are accepted. Please upload your RGUKT ID card.',
+    };
+  }
 
   if (side === 'front') {
     // Reject if the uploaded image clearly looks like the ID Back side
@@ -834,10 +864,25 @@ export function verifyIdCardText(rawText, side = 'front', expectedRollNumber = '
       };
     }
 
+    // Must have an authentic RGUKT marker (university/campus name OR RGUKT roll number)
+    const hasAuthenticRguktSignal = hasRguktBrand || hasRguktRoll || hasExpectedRoll;
+    if (!hasAuthenticRguktSignal) {
+      if (backStrongScore >= 2) {
+        return {
+          isValid: false,
+          reason: 'This looks like the ID card Back. Please upload the Front side.',
+        };
+      }
+      return {
+        isValid: false,
+        reason: 'Only RGUKT ID cards are accepted. Upload a clear RGUKT ID Front.',
+      };
+    }
+
     const totalFront = frontStrongScore + univScore;
     const looksStrongFront =
       (univScore >= 2 && backStrongScore < 4) ||
-      (frontStrongScore >= 2 && (univScore >= 1 || hasRguktRoll)) ||
+      (frontStrongScore >= 1 && hasRguktBrand && backStrongScore < 4) ||
       (hasRguktRoll && totalFront >= 1) ||
       hasExpectedRoll;
 
@@ -850,7 +895,7 @@ export function verifyIdCardText(rawText, side = 'front', expectedRollNumber = '
       }
       return {
         isValid: false,
-        reason: 'This is not a valid college ID card Front photo. Upload a clear RGUKT ID Front.',
+        reason: 'This is not a valid RGUKT ID card Front photo. Upload a clear RGUKT ID Front.',
       };
     }
 
@@ -884,7 +929,7 @@ export function verifyIdCardText(rawText, side = 'front', expectedRollNumber = '
     }
     return {
       isValid: false,
-      reason: 'This is not a valid college ID card Back photo. Upload a clear RGUKT ID Back.',
+      reason: 'This is not a valid RGUKT ID card Back photo. Upload a clear RGUKT ID Back.',
     };
   }
 
@@ -982,8 +1027,55 @@ export async function verifyAndScanIdCard(source, side = 'front', expectedRollNu
 }
 
 /**
- * Fast perceptual comparison to block uploading the exact same photo as both
- * ID Front and ID Back.
+ * Compares two 16x16 grayscale arrays using both Mean Absolute Difference (MAD)
+ * and Pearson correlation (invariant to brightness/exposure shifts).
+ */
+function compareGray16(gA, gB) {
+  let diffSum = 0;
+  let sumA = 0;
+  let sumB = 0;
+  for (let i = 0; i < 256; i += 1) {
+    diffSum += Math.abs(gA[i] - gB[i]);
+    sumA += gA[i];
+    sumB += gB[i];
+  }
+  const mad = diffSum / 256;
+  const meanA = sumA / 256;
+  const meanB = sumB / 256;
+  let num = 0;
+  let denA = 0;
+  let denB = 0;
+  for (let i = 0; i < 256; i += 1) {
+    const dA = gA[i] - meanA;
+    const dB = gB[i] - meanB;
+    num += dA * dB;
+    denA += dA * dA;
+    denB += dB * dB;
+  }
+  const denom = Math.sqrt(denA * denB);
+  const corr = denom > 1e-6 ? num / denom : 0;
+  return mad < 12 || (corr > 0.92 && mad < 32);
+}
+
+/** Rotates a 16x16 grid clockwise by `turns` * 90 degrees (1, 2, or 3). */
+function rotateGray16(src, turns) {
+  const out = new Uint8Array(256);
+  for (let y = 0; y < 16; y += 1) {
+    for (let x = 0; x < 16; x += 1) {
+      let nx = x;
+      let ny = y;
+      if (turns === 1) { nx = 15 - y; ny = x; }
+      else if (turns === 2) { nx = 15 - x; ny = 15 - y; }
+      else if (turns === 3) { nx = y; ny = 15 - x; }
+      out[ny * 16 + nx] = src[y * 16 + x];
+    }
+  }
+  return out;
+}
+
+/**
+ * Perceptual comparison to block uploading the exact same photo as both
+ * ID Front and ID Back — including re-snaps with different lighting or rotation (90/180/270 deg).
  */
 export async function areImagesLikelySame(dataUrlA, dataUrlB) {
   if (!dataUrlA || !dataUrlB) return false;
@@ -1005,11 +1097,11 @@ export async function areImagesLikelySame(dataUrlA, dataUrlB) {
     };
     const gA = sample(imgA);
     const gB = sample(imgB);
-    let totalDiff = 0;
-    for (let i = 0; i < 256; i += 1) {
-      totalDiff += Math.abs(gA[i] - gB[i]);
+    if (compareGray16(gA, gB)) return true;
+    for (let turns = 1; turns <= 3; turns += 1) {
+      if (compareGray16(gA, rotateGray16(gB, turns))) return true;
     }
-    return totalDiff / 256 < 8;
+    return false;
   } catch {
     return false;
   }

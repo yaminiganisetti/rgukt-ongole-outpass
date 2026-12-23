@@ -174,6 +174,13 @@ export function StudentProfilePage() {
     setError('');
     setSuccess('');
     try {
+      const checkFront = newFront || student?.idCardFrontUrl || '';
+      const checkBack = newBack || student?.idCardBackUrl || '';
+      if ((newFront || newBack) && checkFront && checkBack && (await areImagesLikelySame(checkFront, checkBack))) {
+        setError('ID Front and ID Back cannot be the same photo. Please upload both sides.');
+        return;
+      }
+
       const payload = {
         fullName: values.fullName,
         academicYear: values.academicYear,
