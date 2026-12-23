@@ -337,6 +337,181 @@ function rankAndDedupeCandidates(allCandidates, { parentOnly = false } = {}) {
   return pruned.map((c) => c.phone).slice(0, 20);
 }
 
+const AADHAAR_DOC_REGEX = /\b(government\s+of\s+india|unique\s+identification|uidai|mera\s+aadhaar|aadhaar\s+no|aadhar\s+no)\b/i;
+
+const ID_FRONT_KEYWORDS = [
+  /\brgukt\b/i,
+  /\brajiv\s+gandhi\b/i,
+  /\bongole\b/i,
+  /\biiit\b/i,
+  /\buniversity\b/i,
+  /\bknowledge\b/i,
+  /\btechnolog/i,
+  /\bstudent\b/i,
+  /\bidentity\b/i,
+  /\bid\s*card\b/i,
+  /\bbranch\b/i,
+  /\bb\.?\s*tech\b/i,
+  /\bpuc\b/i,
+  /\b(cse|ece|eee|mech|civil|chem|mme)\b/i,
+  /\bbatch\b/i,
+  /\bvalid\b/i,
+  /\bsignature\b/i,
+];
+
+const ID_BACK_KEYWORDS = [
+  /\bparent/i,
+  /\bfather/i,
+  /\bmother/i,
+  /\bguardian/i,
+  /\baddress\b/i,
+  /\bblood\b/i,
+  /\bdob\b/i,
+  /\bbirth\b/i,
+  /\bemergency\b/i,
+  /\bcontact\b/i,
+  /\bphone\b/i,
+  /\bmobile\b/i,
+  /\bmob\.?\b/i,
+  /\bcell\b/i,
+  /\bph\.?\s*no/i,
+  /\bpin\s*code|\bpincode|\bpin\b/i,
+  /\bdist\.?\b|\bdistrict\b/i,
+  /\bmandal\b/i,
+  /\bvillage\b/i,
+  /\bandhra\b|\bprakasam\b/i,
+  /\breturn\b|\bif\s+found\b/i,
+  /\bhostel\b|\bcampus\b/i,
+  /\bprincipal\b|\bregistrar\b|\boffice\b|\bdirector\b/i,
+];
+
+const BLOOD_GROUP_REGEX = /\b(A|B|AB|O)\s*[+\-\u2212]\b/;
+const RGUKT_ROLL_REGEX = /\b[osrn][0o\d]{2}[a-z0-9]{3,6}\b/i;
+
+function normalizeRollLike(str) {
+  return String(str || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function rollMatchesText(expectedRoll, text) {
+  const cleanRoll = normalizeRollLike(expectedRoll);
+  if (cleanRoll.length < 5) return false;
+  const normalizedText = String(text || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (normalizedText.includes(cleanRoll)) return true;
+  // Tolerate single O/0 confusion inside the roll number
+  const fuzzyRoll = cleanRoll.replace(/0/g, 'O');
+  const fuzzyText = normalizedText.replace(/0/g, 'O');
+  return fuzzyText.includes(fuzzyRoll);
+}
+
+/**
+ * Verifies whether extracted OCR text looks like a real RGUKT / College ID card side.
+ * Rejects selfies, blank images, random photos, memes, and Aadhaar cards.
+ */
+export function verifyIdCardText(rawText, side = 'front', expectedRollNumber = '') {
+  const text = normalizeTextForPhoneScan(rawText).trim();
+  const compactLen = text.replace(/\s+/g, '').length;
+
+  if (compactLen < 12) {
+    return {
+      isValid: false,
+      reason: `No readable ID card text found. Upload a clear photo of your ID ${side === 'front' ? 'Front' : 'Back'}.`,
+    };
+  }
+
+  if (AADHAAR_DOC_REGEX.test(text)) {
+    return {
+      isValid: false,
+      reason: 'Please upload your college ID card, not an Aadhaar card.',
+    };
+  }
+
+  const frontScore = ID_FRONT_KEYWORDS.filter((re) => re.test(text)).length;
+  const backScore = ID_BACK_KEYWORDS.filter((re) => re.test(text)).length;
+  const hasRguktRoll = RGUKT_ROLL_REGEX.test(text) || rollMatchesText(expectedRollNumber, text);
+  const hasPhone = extractIndianPhonesFromText(text).length > 0;
+  const hasBloodGroup = BLOOD_GROUP_REGEX.test(text);
+
+  if (side === 'front') {
+    const looksStrongFront =
+      (frontScore >= 2) ||
+      (hasRguktRoll && frontScore >= 1) ||
+      (rollMatchesText(expectedRollNumber, text));
+
+    if (!looksStrongFront) {
+      if (backScore >= 3 && frontScore === 0) {
+        return {
+          isValid: false,
+          reason: 'This looks like the ID card Back. Please upload the Front side.',
+        };
+      }
+      return {
+        isValid: false,
+        reason: 'This is not a valid college ID card Front photo. Upload a clear RGUKT ID Front.',
+      };
+    }
+
+    return { isValid: true, reason: '' };
+  }
+
+  // side === 'back'
+  const looksStrongBack =
+    backScore >= 2 ||
+    (backScore >= 1 && (hasPhone || hasBloodGroup || hasRguktRoll)) ||
+    (hasPhone && hasBloodGroup);
+
+  if (!looksStrongBack) {
+    if (frontScore >= 3 && !hasPhone && !hasBloodGroup && backScore === 0) {
+      return {
+        isValid: false,
+        reason: 'This looks like the ID card Front. Please upload the Back side.',
+      };
+    }
+    return {
+      isValid: false,
+      reason: 'This is not a valid college ID card Back photo. Upload a clear RGUKT ID Back.',
+    };
+  }
+
+  return { isValid: true, reason: '' };
+}
+
+/**
+ * Verifies an uploaded College ID card photo (Front or Back) via OCR.
+ * For Back side, also returns the extracted parent mobile number in the same pass.
+ */
+export async function verifyAndScanIdCard(source, side = 'front', expectedRollNumber = '') {
+  if (!source) {
+    return { isValid: false, reason: 'No image selected.', parentPhones: [] };
+  }
+
+  const canvases = await prepareOcrCanvases(source);
+  const worker = await getOcrWorker();
+  const texts = [];
+  const candidates = [];
+
+  for (let i = 0; i < canvases.length; i += 1) {
+    const result = await worker.recognize(canvases[i]);
+    const text = result?.data?.text || '';
+    texts.push(text);
+    if (side === 'back') {
+      candidates.push(...extractLineCandidates(result?.data, i));
+    }
+  }
+
+  const combinedText = texts.join('\n');
+  const check = verifyIdCardText(combinedText, side, expectedRollNumber);
+  const parentPhones =
+    side === 'back' && check.isValid
+      ? rankAndDedupeCandidates(candidates, { parentOnly: true })
+      : [];
+
+  return {
+    isValid: check.isValid,
+    reason: check.reason,
+    parentPhones,
+  };
+}
+
 /**
  * Extracts ONLY the parent mobile number from the backside of the College ID card.
  * Runs two-pass OCR (contrast grayscale + Otsu threshold) with parent-keyword scoring

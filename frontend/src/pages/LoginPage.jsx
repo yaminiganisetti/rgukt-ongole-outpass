@@ -26,10 +26,10 @@ import { useAuth } from '../context/AuthContext';
 import { api, extractApiError } from '../lib/api';
 import { compressIdCardImage, estimateDataUrlKB } from '../lib/imageUtils';
 import {
-  extractParentPhoneFromIdBack,
   extractUndertakingPhones,
   formatPhoneDisplay,
   normalizePhoneList,
+  verifyAndScanIdCard,
 } from '../lib/phoneOcr';
 import { CameraCaptureModal } from '../components/ui/CameraCaptureModal';
 import {
@@ -176,35 +176,58 @@ export function LoginPage() {
     setDocError('');
     setCompressingDoc(field);
     try {
+      // Compress & validate image format/size first
       const dataUrl = await compressIdCardImage(file);
-      if (field === 'front') setIdCardFront(dataUrl);
-      else if (field === 'back') setIdCardBack(dataUrl);
-      else setUndertakingLetter(dataUrl);
       setCompressingDoc(null);
 
-      // Extract ONLY parent phone from ID Back, and all mobile numbers from Undertaking.
-      // ID Front is intentionally NOT scanned.
-      if (field === 'front') return;
+      if (field === 'front' || field === 'back') {
+        // Strictly verify this is a real college ID card before accepting it
+        setScanningDoc(field);
+        try {
+          const expectedRoll = registerForm.getValues('rollNumber')?.trim() || '';
+          const result = await verifyAndScanIdCard(file, field, expectedRoll);
 
-      setScanningDoc(field);
+          if (!result.isValid) {
+            if (field === 'front') {
+              setIdCardFront('');
+            } else {
+              setIdCardBack('');
+              setIdBackPhones([]);
+            }
+            setDocError(result.reason || 'Please upload a valid college ID card photo.');
+            return;
+          }
+
+          if (field === 'front') {
+            setIdCardFront(dataUrl);
+          } else {
+            setIdCardBack(dataUrl);
+            setIdBackPhones(result.parentPhones || []);
+            if (result.parentPhones?.length > 0) {
+              registerForm.setValue('emergencyContact', result.parentPhones[0], { shouldValidate: true });
+            }
+          }
+        } catch {
+          setDocError('Could not verify ID card photo. Please upload a clearer photo.');
+        } finally {
+          setScanningDoc((prev) => (prev === field ? null : prev));
+        }
+        return;
+      }
+
+      // Undertaking letter: accept image and extract all mobile numbers
+      setUndertakingLetter(dataUrl);
+      setScanningDoc('undertaking');
       try {
-        if (field === 'back') {
-          const parentNums = await extractParentPhoneFromIdBack(file);
-          setIdBackPhones(parentNums);
-          if (parentNums.length > 0) {
-            registerForm.setValue('emergencyContact', parentNums[0], { shouldValidate: true });
-          }
-        } else if (field === 'undertaking') {
-          const mobileNums = await extractUndertakingPhones(file);
-          setUndertakingPhones(mobileNums);
-          if (!registerForm.getValues('emergencyContact')?.trim() && mobileNums.length > 0) {
-            registerForm.setValue('emergencyContact', mobileNums[0], { shouldValidate: true });
-          }
+        const mobileNums = await extractUndertakingPhones(file);
+        setUndertakingPhones(mobileNums);
+        if (!registerForm.getValues('emergencyContact')?.trim() && mobileNums.length > 0) {
+          registerForm.setValue('emergencyContact', mobileNums[0], { shouldValidate: true });
         }
       } catch {
-        // OCR failure should never block account creation
+        // OCR failure on undertaking should not block account creation
       } finally {
-        setScanningDoc((prev) => (prev === field ? null : prev));
+        setScanningDoc((prev) => (prev === 'undertaking' ? null : prev));
       }
     } catch (err) {
       setDocError(err?.message || 'Unable to process image.');
@@ -234,8 +257,12 @@ export function LoginPage() {
   async function onRegisterSubmit(values) {
     setServerError('');
     setDocError('');
+    if (scanningDoc === 'front' || scanningDoc === 'back') {
+      setDocError('Please wait while your ID card is being verified.');
+      return;
+    }
     if (!idCardFront || !idCardBack) {
-      setDocError('Please upload both Front and Back photos of your College ID card.');
+      setDocError('Please upload valid Front and Back photos of your College ID card.');
       return;
     }
     if (values.gender === 'FEMALE' && !undertakingLetter) {
@@ -852,9 +879,11 @@ export function LoginPage() {
                         <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-brand-700">
                           <Spinner size="sm" />
                           <span>
-                            {scanningDoc === 'back'
-                              ? 'Reading parent number from ID Back...'
-                              : 'Reading mobile numbers from Undertaking...'}
+                            {scanningDoc === 'front'
+                              ? 'Verifying ID card Front...'
+                              : scanningDoc === 'back'
+                                ? 'Verifying ID Back & reading parent number...'
+                                : 'Reading mobile numbers from Undertaking...'}
                           </span>
                         </div>
                       )}
