@@ -1,7 +1,6 @@
 const crypto = require('crypto');
 const { AppError } = require('../utils/errors');
 const { createPassQrArtifacts } = require('../utils/qr');
-const { syncOutpassUpdatedAsync } = require('./googleSheets');
 const {
   ACTIVE_OUTPASS_STATUSES,
   assertTransition,
@@ -398,10 +397,6 @@ function createWardenService(prisma, auditService, notificationService) {
       req,
     });
 
-    if (decision === 'APPROVED') {
-      syncOutpassUpdatedAsync(ext.request.requestCode, { toDate: ext.requestedReturnAt });
-    }
-
     return updated;
   }
 
@@ -623,27 +618,6 @@ function createWardenService(prisma, auditService, notificationService) {
     });
 
     const safe = stripSensitivePass(updated);
-
-    // Safe awaited Google Sheets reporting sync (non-fatal)
-    await syncOutpassUpdatedAsync(
-      record.requestCode,
-      {
-        status: nextStatus,
-        approvedBy: staff.user?.fullName || '',
-      },
-      {
-        outpassId: record.requestCode,
-        studentId: record.studentId,
-        studentName: safe.student?.user?.fullName || record.student?.user?.fullName || '',
-        registerNumber: safe.student?.rollNumber || record.student?.rollNumber || '',
-        department: safe.student?.departmentName || '',
-        reason: safe.reason || '',
-        fromDate: safe.departureAt,
-        toDate: safe.expectedReturnAt,
-        appliedAt: safe.submittedAt || safe.createdAt,
-      }
-    );
-
     return {
       ...safe,
       timeline: buildTimeline(safe),
@@ -745,10 +719,6 @@ function createWardenService(prisma, auditService, notificationService) {
 
       return nextExt;
     });
-
-    if (decision === 'APPROVED') {
-      syncOutpassUpdatedAsync(ext.request.requestCode, { toDate: ext.requestedReturnAt });
-    }
 
     return updated;
   }

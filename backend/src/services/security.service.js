@@ -116,7 +116,16 @@ function createSecurityService(prisma, auditService, notificationService) {
   async function lookupPassByParsedToken(client, parsed) {
     if (!parsed.validFormat) return null;
     const include = {
-      request: true,
+      request: {
+        include: {
+          approvals: {
+            where: { decision: 'APPROVED' },
+            orderBy: { decidedAt: 'desc' },
+            take: 1,
+            include: { actor: { select: { fullName: true } } },
+          },
+        },
+      },
       student: {
         include: {
           user: { select: { id: true, fullName: true, avatarUrl: true } },
@@ -384,9 +393,10 @@ function createSecurityService(prisma, auditService, notificationService) {
             tx,
           });
 
+          const approvedBy = pass.request?.approvals?.[0]?.actor?.fullName || '';
           sheetSyncPayload = {
             outpassCode: pass.request.requestCode,
-            updates: { status: 'OUTSIDE_CAMPUS', outTime: now },
+            updates: { status: 'OUT STUDENT', approvedBy, outTime: now },
             fallback: {
               outpassId: pass.request.requestCode,
               studentId: pass.studentId,
@@ -396,7 +406,10 @@ function createSecurityService(prisma, auditService, notificationService) {
               reason: pass.request.reason || '',
               fromDate: pass.request.departureAt,
               toDate: pass.request.expectedReturnAt,
+              status: 'OUT STUDENT',
               appliedAt: pass.request.submittedAt || pass.request.createdAt,
+              approvedBy,
+              outTime: now,
             },
           };
 
@@ -482,9 +495,10 @@ function createSecurityService(prisma, auditService, notificationService) {
           tx,
         });
 
+        const approvedBy = pass.request?.approvals?.[0]?.actor?.fullName || '';
         sheetSyncPayload = {
           outpassCode: pass.request.requestCode,
-          updates: { status: 'COMPLETED', inTime: now },
+          updates: { status: 'IN STUDENT', approvedBy, inTime: now },
           fallback: {
             outpassId: pass.request.requestCode,
             studentId: pass.studentId,
@@ -494,8 +508,11 @@ function createSecurityService(prisma, auditService, notificationService) {
             reason: pass.request.reason || '',
             fromDate: pass.request.departureAt,
             toDate: pass.request.expectedReturnAt,
+            status: 'IN STUDENT',
             appliedAt: pass.request.submittedAt || pass.request.createdAt,
+            approvedBy,
             outTime: pass.exitedAt,
+            inTime: now,
           },
         };
 
