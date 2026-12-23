@@ -2,6 +2,7 @@ const QRCode = require('qrcode');
 const { AppError } = require('../utils/errors');
 const { hashToken } = require('../utils/crypto');
 const { derivePassQrToken, parseQrToken, verifyInToken } = require('../utils/qr');
+const { syncOutpassUpdatedAsync } = require('./googleSheets');
 const { assertTransition } = require('./outpass-state.service');
 
 // Lightweight in-process promise chain keyed by pass ID so concurrent scan
@@ -240,8 +241,9 @@ function createSecurityService(prisma, auditService, notificationService) {
 
     return withLocalLock(lockKey, async () => {
       const now = new Date();
+      let sheetSyncPayload = null;
 
-      return prisma.$transaction(async (tx) => {
+      const result = await prisma.$transaction(async (tx) => {
         if (typeof tx.$executeRaw === 'function' && parsed.tokenHash) {
           try {
             await tx.$executeRaw`SELECT id FROM digital_passes WHERE qr_token_hash = ${parsed.tokenHash} FOR UPDATE`;
@@ -382,6 +384,22 @@ function createSecurityService(prisma, auditService, notificationService) {
             tx,
           });
 
+          sheetSyncPayload = {
+            outpassCode: pass.request.requestCode,
+            updates: { status: 'OUTSIDE_CAMPUS', outTime: now },
+            fallback: {
+              outpassId: pass.request.requestCode,
+              studentId: pass.studentId,
+              studentName: pass.student?.user?.fullName || '',
+              registerNumber: pass.student?.rollNumber || '',
+              department: pass.student?.departmentName || '',
+              reason: pass.request.reason || '',
+              fromDate: pass.request.departureAt,
+              toDate: pass.request.expectedReturnAt,
+              appliedAt: pass.request.submittedAt || pass.request.createdAt,
+            },
+          };
+
           return {
             movement,
             gate: { id: gate.id, code: gate.code, name: gate.name },
@@ -464,6 +482,23 @@ function createSecurityService(prisma, auditService, notificationService) {
           tx,
         });
 
+        sheetSyncPayload = {
+          outpassCode: pass.request.requestCode,
+          updates: { status: 'COMPLETED', inTime: now },
+          fallback: {
+            outpassId: pass.request.requestCode,
+            studentId: pass.studentId,
+            studentName: pass.student?.user?.fullName || '',
+            registerNumber: pass.student?.rollNumber || '',
+            department: pass.student?.departmentName || '',
+            reason: pass.request.reason || '',
+            fromDate: pass.request.departureAt,
+            toDate: pass.request.expectedReturnAt,
+            appliedAt: pass.request.submittedAt || pass.request.createdAt,
+            outTime: pass.exitedAt,
+          },
+        };
+
         return {
           movement,
           wasLate,
@@ -480,6 +515,16 @@ function createSecurityService(prisma, auditService, notificationService) {
           ),
         };
       });
+
+      if (sheetSyncPayload) {
+        syncOutpassUpdatedAsync(
+          sheetSyncPayload.outpassCode,
+          sheetSyncPayload.updates,
+          sheetSyncPayload.fallback
+        );
+      }
+
+      return result;
     });
   }
 

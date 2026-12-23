@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { AppError } = require('../utils/errors');
+const { syncOutpassCreatedAsync, syncOutpassUpdatedAsync } = require('./googleSheets');
 const {
   STUDENT_CANCELLABLE_STATUSES,
   ACTIVE_OUTPASS_STATUSES,
@@ -392,6 +393,21 @@ function createOutpassService(prisma, auditService, notificationService) {
     });
 
     const formatted = formatOutpassSummary(created);
+
+    // Non-blocking Google Sheets reporting sync (Neon remains source of truth)
+    syncOutpassCreatedAsync({
+      outpassId: requestCode,
+      studentId: student.id,
+      studentName: student.user.fullName,
+      registerNumber: student.rollNumber,
+      department: student.departmentName,
+      reason: payload.reason,
+      fromDate: departureAt,
+      toDate: expectedReturnAt,
+      status: initialStatus,
+      appliedAt: now,
+    });
+
     return {
       ...formatted,
       timeline: buildTimeline(formatted),
@@ -660,6 +676,9 @@ function createOutpassService(prisma, auditService, notificationService) {
     });
 
     const formatted = formatOutpassSummary(updated);
+
+    syncOutpassUpdatedAsync(existing.requestCode, { status: 'CANCELLED' });
+
     return {
       ...formatted,
       timeline: buildTimeline(formatted),
