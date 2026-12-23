@@ -29,9 +29,9 @@ async function withLocalLock(key, fn) {
 
 const QR_OPTIONS = {
   errorCorrectionLevel: 'M',
-  margin: 2,
-  width: 280,
-  color: { dark: '#5A0D0D', light: '#FFFFFF' },
+  margin: 4,
+  width: 360,
+  color: { dark: '#000000', light: '#FFFFFF' },
 };
 
 function createSecurityService(prisma, auditService, notificationService) {
