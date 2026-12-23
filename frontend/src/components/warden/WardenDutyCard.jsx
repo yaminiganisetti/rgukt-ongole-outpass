@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, Clock, History, Power, Radio, X } from 'lucide-react';
 import { Alert, Badge, Spinner } from '../ui/Primitives';
+import { useAuth } from '../../context/AuthContext';
 import { api, extractApiError } from '../../lib/api';
 import { formatDateTimeIST } from '../../lib/format';
 
@@ -61,9 +62,11 @@ function formatRemaining(ms) {
 }
 
 export function WardenDutyCard({ onStatusChange }) {
+  const { user, sessionId } = useAuth();
   const [duty, setDuty] = useState(null);
   const [loading, setLoading] = useState(true);
   const [toggling, setToggling] = useState(false);
+  const [showDutyPrompt, setShowDutyPrompt] = useState(false);
   const [showStartModal, setShowStartModal] = useState(false);
   const [startTime, setStartTime] = useState(() => getCurrentISTHHMM(0));
   const [endTime, setEndTime] = useState(() => getCurrentISTHHMM(8 * 60));
@@ -73,6 +76,7 @@ export function WardenDutyCard({ onStatusChange }) {
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   const autoEndingRef = useRef(false);
+  const promptKey = `campuspass_duty_prompt_${user?.id || 'w'}_${sessionId || 's'}`;
 
   const loadDuty = useCallback(async () => {
     setError('');
@@ -80,13 +84,34 @@ export function WardenDutyCard({ onStatusChange }) {
       const res = await api.get('/warden/duty');
       const data = res.data?.data || null;
       setDuty(data);
+      // Automatically ask On Duty or Off Duty once per login session when currently OFF DUTY
+      if (data && !data.isOnDuty) {
+        let alreadyAsked = false;
+        try {
+          alreadyAsked = sessionStorage.getItem(promptKey) === '1';
+        } catch {
+          alreadyAsked = false;
+        }
+        if (!alreadyAsked) {
+          setShowDutyPrompt(true);
+        }
+      }
       if (typeof onStatusChange === 'function') onStatusChange(data);
     } catch (err) {
       setError(extractApiError(err, 'Unable to load duty status.'));
     } finally {
       setLoading(false);
     }
-  }, [onStatusChange]);
+  }, [onStatusChange, promptKey]);
+
+  function dismissDutyPrompt() {
+    try {
+      sessionStorage.setItem(promptKey, '1');
+    } catch {
+      // ignore storage errors
+    }
+    setShowDutyPrompt(false);
+  }
 
   useEffect(() => {
     loadDuty();
@@ -140,6 +165,12 @@ export function WardenDutyCard({ onStatusChange }) {
   function openStartModal() {
     setError('');
     setFeedback('');
+    setShowDutyPrompt(false);
+    try {
+      sessionStorage.setItem(promptKey, '1');
+    } catch {
+      // ignore
+    }
     setStartTime(getCurrentISTHHMM(0));
     setEndTime(getCurrentISTHHMM(8 * 60));
     setNote('');
@@ -333,6 +364,47 @@ export function WardenDutyCard({ onStatusChange }) {
           ) : (
             <p className="text-xs text-surface-muted">No history yet.</p>
           )}
+        </div>
+      )}
+
+      {/* Auto-prompt on login/open: On Duty or Off Duty */}
+      {showDutyPrompt && !isOn && !showStartModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="duty-prompt-title"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white border border-surface-border shadow-elevated p-6 text-center space-y-5">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-brand-50 text-brand-700">
+              <Power className="h-6 w-6" />
+            </div>
+            <div>
+              <h2 id="duty-prompt-title" className="text-lg font-bold text-slate-900">
+                Duty Status
+              </h2>
+              <p className="mt-1 text-xs text-surface-muted">
+                Choose your current duty status.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={dismissDutyPrompt}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                <span>Off Duty</span>
+              </button>
+              <button
+                type="button"
+                onClick={openStartModal}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800 transition-colors"
+              >
+                <Power className="h-4 w-4" />
+                <span>On Duty</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
