@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -97,6 +97,7 @@ export function LoginPage() {
   const [cameraField, setCameraField] = useState(null); // 'front' | 'back' | 'undertaking' | null
   const [docError, setDocError] = useState('');
   const [compressingDoc, setCompressingDoc] = useState(null);
+  const fileInputRefs = useRef({});
 
   const activeTab = ALL_ROLE_TABS.find((t) => t.key === selectedRole) || PRIMARY_ROLE_TABS[0];
   const isStudentTab = selectedRole === 'STUDENT';
@@ -804,11 +805,19 @@ export function LoginPage() {
                         : []),
                     ].map((doc) => {
                       const Icon = doc.icon;
+                      const isBusy = compressingDoc === doc.key || scanningDoc === doc.key;
+                      const anyDocBusy = Boolean(compressingDoc || scanningDoc);
+                      const busyLabel =
+                        compressingDoc === doc.key
+                          ? 'Compressing...'
+                          : doc.key === 'undertaking'
+                            ? 'Scanning...'
+                            : 'Verifying...';
                       return (
                         <div
                           key={doc.key}
                           className={`rounded-lg border border-dashed bg-white p-2 flex flex-col justify-between gap-1.5 transition-colors ${
-                            doc.value ? 'border-emerald-300' : 'border-slate-300'
+                            doc.value ? 'border-emerald-300' : isBusy ? 'border-brand-400 bg-brand-50/30' : 'border-slate-300'
                           }`}
                         >
                           {doc.value ? (
@@ -834,36 +843,45 @@ export function LoginPage() {
                           ) : (
                             <div className="flex flex-col items-center justify-center py-2 px-1 gap-2">
                               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
-                                {compressingDoc === doc.key ? (
+                                {isBusy ? (
                                   <Spinner size="sm" />
                                 ) : (
                                   <Icon className="h-3.5 w-3.5 text-slate-500" />
                                 )}
-                                <span>{doc.label}</span>
+                                <span>{isBusy ? busyLabel : doc.label}</span>
                               </div>
                               <div className="grid grid-cols-2 gap-1.5 w-full">
                                 <button
                                   type="button"
+                                  disabled={anyDocBusy}
                                   onClick={() => setCameraField(doc.key)}
-                                  className="inline-flex items-center justify-center gap-1 rounded-md border border-brand-200 bg-brand-50/70 px-1.5 py-1.5 text-[10px] font-semibold text-brand-800 hover:bg-brand-100 transition-colors"
+                                  className="inline-flex items-center justify-center gap-1 rounded-md border border-brand-200 bg-brand-50/70 px-1.5 py-1.5 text-[10px] font-semibold text-brand-800 hover:bg-brand-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                                 >
                                   <Camera className="h-3 w-3 shrink-0" />
                                   <span>Camera</span>
                                 </button>
-                                <label className="inline-flex items-center justify-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer transition-colors">
+                                <button
+                                  type="button"
+                                  disabled={anyDocBusy}
+                                  onClick={() => fileInputRefs.current[doc.key]?.click()}
+                                  className="inline-flex items-center justify-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                                >
                                   <Upload className="h-3 w-3 shrink-0" />
                                   <span>File</span>
-                                  <input
-                                    type="file"
-                                    accept="image/jpeg,image/png,image/webp"
-                                    className="sr-only"
-                                    onChange={(e) => {
-                                      const file = e.target.files?.[0];
-                                      e.target.value = '';
-                                      handleDocUpload(doc.key, file);
-                                    }}
-                                  />
-                                </label>
+                                </button>
+                                <input
+                                  ref={(el) => {
+                                    fileInputRefs.current[doc.key] = el;
+                                  }}
+                                  type="file"
+                                  accept="image/*"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    e.target.value = '';
+                                    if (file) handleDocUpload(doc.key, file);
+                                  }}
+                                />
                               </div>
                             </div>
                           )}
@@ -924,24 +942,6 @@ export function LoginPage() {
                     </div>
                   )}
                 </div>
-
-                <CameraCaptureModal
-                  open={Boolean(cameraField)}
-                  title={
-                    cameraField === 'front'
-                      ? 'Capture ID Front'
-                      : cameraField === 'back'
-                        ? 'Capture ID Back'
-                        : 'Capture Undertaking'
-                  }
-                  aspectClass={cameraField === 'undertaking' ? 'aspect-[3/4]' : 'aspect-[16/10]'}
-                  onCapture={(file) => {
-                    const targetField = cameraField;
-                    setCameraField(null);
-                    if (targetField) handleDocUpload(targetField, file);
-                  }}
-                  onClose={() => setCameraField(null)}
-                />
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -1129,6 +1129,24 @@ export function LoginPage() {
           </div>
         </div>
       </div>
+
+      <CameraCaptureModal
+        open={Boolean(cameraField)}
+        title={
+          cameraField === 'front'
+            ? 'Capture ID Front'
+            : cameraField === 'back'
+              ? 'Capture ID Back'
+              : 'Capture Undertaking'
+        }
+        aspectClass={cameraField === 'undertaking' ? 'aspect-[3/4]' : 'aspect-[16/10]'}
+        onCapture={(file) => {
+          const targetField = cameraField;
+          setCameraField(null);
+          if (targetField) handleDocUpload(targetField, file);
+        }}
+        onClose={() => setCameraField(null)}
+      />
     </div>
   );
 }

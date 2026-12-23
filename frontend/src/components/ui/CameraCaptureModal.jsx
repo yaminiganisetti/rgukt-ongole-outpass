@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, Check, RefreshCw, X } from 'lucide-react';
+import { Camera, Check, RefreshCw, Upload, X } from 'lucide-react';
 import { Spinner } from './Primitives';
 
 /**
  * Live in-browser camera capture modal for ID cards and undertaking letters.
- * Works on both mobile rear cameras and laptop webcams, producing a crisp
- * full-resolution JPEG File for accurate OCR phone extraction.
+ * Works on both mobile rear cameras and laptop webcams, with a native camera
+ * input fallback if getUserMedia is unavailable in an in-app browser.
  */
 export function CameraCaptureModal({
   open,
@@ -16,7 +16,9 @@ export function CameraCaptureModal({
 }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
+  const activeRef = useRef(false);
   const [loading, setLoading] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
   const [error, setError] = useState('');
   const [previewUrl, setPreviewUrl] = useState('');
   const [capturedFile, setCapturedFile] = useState(null);
@@ -35,15 +37,17 @@ export function CameraCaptureModal({
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    setVideoReady(false);
   }
 
   async function startCamera() {
     setError('');
     setLoading(true);
+    setVideoReady(false);
     stopStream();
 
     if (!navigator?.mediaDevices?.getUserMedia) {
-      setError('Camera is not supported in this browser. Use File upload instead.');
+      setError('Live camera preview is unavailable in this browser. Tap "Phone Camera" below.');
       setLoading(false);
       return;
     }
@@ -68,41 +72,57 @@ export function CameraCaptureModal({
       }
     }
 
+    if (!activeRef.current) {
+      stream?.getTracks?.().forEach((t) => t.stop());
+      return;
+    }
+
     if (!stream) {
       const name = lastErr?.name || '';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        setError('Camera permission denied. Allow access in browser settings or use File.');
+        setError('Camera permission denied. Allow access in browser settings or use "Phone Camera" below.');
       } else if (name === 'NotFoundError') {
         setError('No camera detected on this device. Use File instead.');
+      } else if (name === 'NotReadableError') {
+        setError('Camera is busy in another app or tab. Close it and try again.');
       } else {
-        setError('Unable to open camera. Use File instead.');
+        setError('Unable to open live camera. Use "Phone Camera" below.');
       }
       setLoading(false);
       return;
     }
 
     streamRef.current = stream;
-    if (videoRef.current) {
-      videoRef.current.srcObject = stream;
+    const video = videoRef.current;
+    if (video) {
+      video.srcObject = stream;
       try {
-        await videoRef.current.play();
+        await video.play();
       } catch {
-        // autoplay may resolve on metadata load
+        // play may resolve once metadata arrives
+      }
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
+        setVideoReady(true);
       }
     }
     setLoading(false);
   }
 
   useEffect(() => {
+    activeRef.current = open;
     if (!open) {
       stopStream();
-      setPreviewUrl('');
+      setPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return '';
+      });
       setCapturedFile(null);
       setError('');
-      return;
+      return undefined;
     }
     startCamera();
     return () => {
+      activeRef.current = false;
       stopStream();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -130,6 +150,14 @@ export function CameraCaptureModal({
       'image/jpeg',
       0.95
     );
+  }
+
+  function handleFallbackFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    stopStream();
+    onCapture(file);
   }
 
   function handleRetake() {
@@ -165,8 +193,12 @@ export function CameraCaptureModal({
       role="dialog"
       aria-modal="true"
       aria-label={title}
+      onClick={handleClose}
     >
-      <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl overflow-hidden">
+      <div
+        className="w-full max-w-lg rounded-2xl bg-white shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between px-4 py-3 border-b border-surface-border">
           <div className="flex items-center gap-2">
             <Camera className="h-4 w-4 text-brand-700" />
@@ -192,24 +224,37 @@ export function CameraCaptureModal({
                 autoPlay
                 playsInline
                 muted
+                onLoadedMetadata={() => setVideoReady(true)}
+                onCanPlay={() => setVideoReady(true)}
                 className="max-h-[60vh] w-full object-contain"
               />
-              {!loading && !error && (
+              {videoReady && !loading && !error && (
                 <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
                   <div
                     className={`w-full max-w-[92%] ${aspectClass} rounded-xl border-2 border-white/80 shadow-[0_0_0_9999px_rgba(0,0,0,0.28)]`}
                   />
                 </div>
               )}
-              {loading && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/70 text-white">
+              {(loading || (!videoReady && !error)) && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/80 text-white">
                   <Spinner className="border-white border-r-transparent" />
                   <span className="text-xs">Opening camera...</span>
                 </div>
               )}
               {error && (
-                <div className="absolute inset-0 flex items-center justify-center bg-slate-950/90 p-6 text-center">
-                  <p className="text-xs text-white/90">{error}</p>
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950/95 p-6 text-center">
+                  <p className="text-xs text-white/90 max-w-xs">{error}</p>
+                  <label className="btn-primary py-2 px-4 text-xs cursor-pointer">
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>Phone Camera</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="sr-only"
+                      onChange={handleFallbackFile}
+                    />
+                  </label>
                 </div>
               )}
             </>
@@ -235,12 +280,12 @@ export function CameraCaptureModal({
               </button>
               <button
                 type="button"
-                disabled={loading || Boolean(error)}
+                disabled={loading || Boolean(error) || !videoReady}
                 onClick={handleSnap}
                 className="btn-primary py-2 px-5 text-xs"
               >
                 <Camera className="h-4 w-4" />
-                <span>Capture</span>
+                <span>{videoReady ? 'Capture' : 'Loading...'}</span>
               </button>
             </>
           )}

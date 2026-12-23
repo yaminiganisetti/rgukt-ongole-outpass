@@ -1,7 +1,14 @@
-const MAX_RAW_FILE_BYTES = 10 * 1024 * 1024; // 10 MB before compression
+const MAX_RAW_FILE_BYTES = 15 * 1024 * 1024; // 15 MB before compression
 const MAX_DIMENSION = 1100; // Keeps printed phone numbers sharp while shrinking payload
 const JPEG_QUALITY = 0.8;
-const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+const ALLOWED_EXT_REGEX = /\.(jpe?g|png|webp|bmp|heic|heif)$/i;
+
+function isSupportedImageFile(file) {
+  const mime = String(file?.type || '').toLowerCase();
+  if (mime.startsWith('image/')) return true;
+  if (!mime && ALLOWED_EXT_REGEX.test(file?.name || '')) return true;
+  return false;
+}
 
 function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
@@ -27,11 +34,11 @@ function loadImage(src) {
  */
 export async function compressIdCardImage(file) {
   if (!file) throw new Error('No file selected.');
-  if (!ALLOWED_TYPES.includes(file.type)) {
-    throw new Error('Please upload a JPG, PNG, or WebP image.');
+  if (!isSupportedImageFile(file)) {
+    throw new Error('Please select a valid image file (JPG, PNG, WebP).');
   }
   if (file.size > MAX_RAW_FILE_BYTES) {
-    throw new Error('Image is too large (max 10 MB).');
+    throw new Error('Image is too large (max 15 MB).');
   }
 
   const rawDataUrl = await readFileAsDataUrl(file);
