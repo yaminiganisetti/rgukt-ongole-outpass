@@ -40,10 +40,6 @@ export const applyOutpassSchema = z
       .refine((v) => /[A-Za-z]/.test(v), 'Enter a valid destination name'),
     departureDate: z.string().min(1, 'Departure date is required'),
     departureTime: z.string().min(1, 'Departure time is required'),
-    emergencyContact: z
-      .string()
-      .trim()
-      .regex(phoneRegex, 'Enter a valid 10 to 15 digit phone number'),
     remarks: z.string().trim().max(500, 'Remarks must not exceed 500 characters').optional(),
   })
   .superRefine((data, ctx) => {

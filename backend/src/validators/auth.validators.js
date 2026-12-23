@@ -52,10 +52,9 @@ const registerStudentSchema = z
       .string()
       .trim()
       .toLowerCase()
+      .min(1, 'College email is required')
       .regex(STUDENT_EMAIL_REGEX, 'Use your official email format: studentid@rguktong.ac.in')
-      .max(255)
-      .optional()
-      .or(z.literal('')),
+      .max(255),
     password: passwordPolicy,
     academicYear: z.enum(ACADEMIC_YEARS).optional().default('E1'),
     gender: z.enum(['MALE', 'FEMALE']).optional(),

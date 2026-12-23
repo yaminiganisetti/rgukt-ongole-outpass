@@ -624,8 +624,8 @@ function createWardenService(prisma, auditService, notificationService) {
 
     const safe = stripSensitivePass(updated);
 
-    // Non-blocking Google Sheets reporting sync
-    syncOutpassUpdatedAsync(
+    // Safe awaited Google Sheets reporting sync (non-fatal)
+    await syncOutpassUpdatedAsync(
       record.requestCode,
       {
         status: nextStatus,

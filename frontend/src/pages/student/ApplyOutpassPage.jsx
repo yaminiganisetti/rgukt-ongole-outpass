@@ -42,7 +42,6 @@ export function ApplyOutpassPage() {
       destination: '',
       departureDate: today,
       departureTime: '09:00',
-      emergencyContact: '',
       remarks: '',
     },
   });
@@ -58,11 +57,6 @@ export function ApplyOutpassPage() {
         const profile = res.data?.data || null;
         if (active && profile) {
           setStudent(profile);
-          if (profile.emergencyContact) {
-            setValue('emergencyContact', profile.emergencyContact);
-          } else if (profile.guardians?.[0]?.phone) {
-            setValue('emergencyContact', profile.guardians[0].phone);
-          }
         }
       } catch (err) {
         if (active) setServerError(extractApiError(err, 'Unable to load your student profile.'));
@@ -74,7 +68,7 @@ export function ApplyOutpassPage() {
     return () => {
       active = false;
     };
-  }, [setValue]);
+  }, []);
 
   async function onSubmit(values) {
     setServerError('');
@@ -102,7 +96,6 @@ export function ApplyOutpassPage() {
         destination: values.destination,
         departureAt,
         expectedReturnAt,
-        emergencyContact: values.emergencyContact,
         remarks: values.remarks || undefined,
       });
       const created = res.data?.data;
@@ -208,42 +201,24 @@ export function ApplyOutpassPage() {
                 )}
               </div>
 
-              {/* Destination & Parent Phone */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor="destination" className="block text-sm font-medium text-slate-700 mb-1.5">
-                    Destination
-                  </label>
-                  <div className="relative">
-                    <MapPin className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      id="destination"
-                      type="text"
-                      placeholder="Enter destination"
-                      className="input-field pl-10"
-                      {...register('destination')}
-                    />
-                  </div>
-                  {errors.destination && (
-                    <p className="mt-1 text-xs text-red-700">{errors.destination.message}</p>
-                  )}
-                </div>
-
-                <div>
-                  <label htmlFor="emergencyContact" className="block text-sm font-medium text-slate-700 mb-1.5">
-                    Parent phone number
-                  </label>
+              {/* Destination */}
+              <div>
+                <label htmlFor="destination" className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Destination
+                </label>
+                <div className="relative">
+                  <MapPin className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
-                    id="emergencyContact"
-                    type="tel"
-                    placeholder="10-digit number"
-                    className="input-field"
-                    {...register('emergencyContact')}
+                    id="destination"
+                    type="text"
+                    placeholder="Enter destination"
+                    className="input-field pl-10"
+                    {...register('destination')}
                   />
-                  {errors.emergencyContact && (
-                    <p className="mt-1 text-xs text-red-700">{errors.emergencyContact.message}</p>
-                  )}
                 </div>
+                {errors.destination && (
+                  <p className="mt-1 text-xs text-red-700">{errors.destination.message}</p>
+                )}
               </div>
 
               {/* Departure Schedule */}

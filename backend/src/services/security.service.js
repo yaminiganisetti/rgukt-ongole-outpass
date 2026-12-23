@@ -517,7 +517,7 @@ function createSecurityService(prisma, auditService, notificationService) {
       });
 
       if (sheetSyncPayload) {
-        syncOutpassUpdatedAsync(
+        await syncOutpassUpdatedAsync(
           sheetSyncPayload.outpassCode,
           sheetSyncPayload.updates,
           sheetSyncPayload.fallback

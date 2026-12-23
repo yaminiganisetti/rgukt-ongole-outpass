@@ -219,6 +219,13 @@ function createOutpassService(prisma, auditService, notificationService) {
     // Validate transition from SUBMITTED -> WARDEN_PENDING through state machine
     assertTransition('SUBMITTED', initialStatus);
 
+    const resolvedEmergencyContact =
+      payload.emergencyContact?.trim() ||
+      student.emergencyContact ||
+      student.extractedIdPhones?.[0] ||
+      student.extractedUndertakingPhones?.[0] ||
+      'Not provided';
+
     const created = await prisma.$transaction(async (tx) => {
       const record = await tx.outpassRequest.create({
         data: {
@@ -230,7 +237,7 @@ function createOutpassService(prisma, auditService, notificationService) {
           destination: payload.destination,
           departureAt,
           expectedReturnAt,
-          emergencyContact: payload.emergencyContact,
+          emergencyContact: resolvedEmergencyContact,
           idCardFrontUrl: payload.idCardFrontUrl || null,
           idCardBackUrl: payload.idCardBackUrl || null,
           remarks: payload.remarks || null,
@@ -394,8 +401,8 @@ function createOutpassService(prisma, auditService, notificationService) {
 
     const formatted = formatOutpassSummary(created);
 
-    // Non-blocking Google Sheets reporting sync (Neon remains source of truth)
-    syncOutpassCreatedAsync({
+    // Safe awaited Google Sheets sync (10s timeout, non-fatal — Neon remains source of truth)
+    await syncOutpassCreatedAsync({
       outpassId: requestCode,
       studentId: student.id,
       studentName: student.user.fullName,

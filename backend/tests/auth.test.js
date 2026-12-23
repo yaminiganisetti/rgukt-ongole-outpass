@@ -688,10 +688,19 @@ describe('CampusPass Phase 1 - Authentication & RBAC API', () => {
     });
     assert.equal(badEmail.status, 400);
 
-    // Valid registration succeeds, auto-derives email, ignores attempted role escalation
+    // Missing email rejected (college email is required)
+    const missingEmail = await request(app).post('/api/auth/register').send({
+      fullName: 'No Email Student',
+      rollNumber: 'O230098',
+      password: 'NewStudent@2026!',
+    });
+    assert.equal(missingEmail.status, 400);
+
+    // Valid registration succeeds, ignores attempted role escalation
     const ok = await request(app).post('/api/auth/register').send({
       fullName: 'New Ongole Student',
       rollNumber: 'r220555',
+      email: 'r220555@rguktong.ac.in',
       hostelBlockId: hostelId,
       emergencyContact: '9876543210',
       password: 'NewStudent@2026!',
@@ -707,6 +716,7 @@ describe('CampusPass Phase 1 - Authentication & RBAC API', () => {
     const femaleMissingDoc = await request(app).post('/api/auth/register').send({
       fullName: 'Female Student',
       rollNumber: 'o220888',
+      email: 'o220888@rguktong.ac.in',
       gender: 'FEMALE',
       hostelBlockId: hostelId,
       roomNumber: '204',
@@ -720,6 +730,7 @@ describe('CampusPass Phase 1 - Authentication & RBAC API', () => {
     const femaleOk = await request(app).post('/api/auth/register').send({
       fullName: 'Female Student',
       rollNumber: 'o220888',
+      email: 'o220888@rguktong.ac.in',
       gender: 'FEMALE',
       hostelBlockId: hostelId,
       roomNumber: '204',
@@ -735,6 +746,7 @@ describe('CampusPass Phase 1 - Authentication & RBAC API', () => {
     const dup = await request(app).post('/api/auth/register').send({
       fullName: 'Dup Student',
       rollNumber: 'R220555',
+      email: 'r220555@rguktong.ac.in',
       password: 'NewStudent@2026!',
     });
     assert.equal(dup.status, 409);

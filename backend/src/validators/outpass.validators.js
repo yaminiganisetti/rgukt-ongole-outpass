@@ -57,7 +57,7 @@ const createOutpassSchema = z
     expectedReturnAt: z
       .string()
       .datetime({ offset: true, message: 'Provide a valid expected return date and time' }),
-    emergencyContact: phoneSchema,
+    emergencyContact: phoneSchema.optional().or(z.literal('')),
     idCardFrontUrl: idCardImageSchema.optional().nullable(),
     idCardBackUrl: idCardImageSchema.optional().nullable(),
     remarks: z.string().trim().max(500, 'Remarks must not exceed 500 characters').optional().nullable(),

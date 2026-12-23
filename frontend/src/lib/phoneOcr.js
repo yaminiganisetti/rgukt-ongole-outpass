@@ -162,6 +162,34 @@ function normalizeTextForPhoneScan(rawText) {
     .replace(/\u00A0/g, ' ');
 }
 
+/**
+ * Repairs common single-character OCR lookalikes (O->0, l/I->1, S->5, B->8, Z->2, G->6)
+ * strictly inside numeric-looking runs on labeled phone lines so printed/handwritten
+ * mobile numbers recover cleanly without inventing digits.
+ */
+function repairPhoneLineText(lineText) {
+  if (!PARENT_LABEL_REGEX.test(lineText) && !GENERIC_PHONE_LABEL_REGEX.test(lineText)) {
+    return lineText;
+  }
+  return lineText.replace(/(?<!\w)[\dOlISBZqG][\dOlISBZqG\s\-./()]{8,16}(?!\w)/g, (run) => {
+    const digitCount = (run.match(/\d/g) || []).length;
+    const repaired = run
+      .replace(/[Oo]/g, '0')
+      .replace(/[lI|]/g, '1')
+      .replace(/[Ss]/g, '5')
+      .replace(/B/g, '8')
+      .replace(/Z/g, '2')
+      .replace(/G/g, '6')
+      .replace(/q/g, '9');
+    const cleanDigits = repaired.replace(/\D/g, '');
+    // Only apply repair when most characters were already real digits (>= 7) and final length is 10-12
+    if (digitCount >= 7 && cleanDigits.length >= 10 && cleanDigits.length <= 12) {
+      return repaired;
+    }
+    return run;
+  });
+}
+
 function isValidIndianMobile(digits) {
   if (!/^[6-9]\d{9}$/.test(digits)) return false;
   // Reject repeated-digit noise like 9999999999
@@ -215,7 +243,7 @@ function extractLineCandidates(ocrData, passIndex) {
         .map((text) => ({ text, confidence: Number(ocrData?.confidence) || 0 }));
 
   for (let idx = 0; idx < lines.length; idx += 1) {
-    const lineText = normalizeTextForPhoneScan(lines[idx].text);
+    const lineText = repairPhoneLineText(normalizeTextForPhoneScan(lines[idx].text));
     const prevText = idx > 0 ? normalizeTextForPhoneScan(lines[idx - 1].text) : '';
     const conf = lines[idx].confidence;
 

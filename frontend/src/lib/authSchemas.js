@@ -60,9 +60,8 @@ export const registerStudentSchema = z
     email: z
       .string()
       .trim()
-      .regex(STUDENT_EMAIL_REGEX, 'Email must be studentid@rguktong.ac.in')
-      .optional()
-      .or(z.literal('')),
+      .min(1, 'College email is required')
+      .regex(STUDENT_EMAIL_REGEX, 'Use your official college email: studentid@rguktong.ac.in'),
     academicYear: z.enum(ACADEMIC_YEAR_OPTIONS, { errorMap: () => ({ message: 'Select your year' }) }),
     gender: z.enum(['MALE', 'FEMALE'], { errorMap: () => ({ message: 'Select your gender' }) }),
     hostelBlockId: z.string().optional().or(z.literal('')),

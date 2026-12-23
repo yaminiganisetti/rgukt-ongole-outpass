@@ -204,28 +204,45 @@ async function updateOutpassInSheet(outpassCode, updates, fallbackData = null) {
   return { updated: true, row };
 }
 
-/**
- * Non-blocking helpers used by core services so Google Sheets errors never
- * break student applications, warden decisions, or gate QR scans.
- */
-function syncOutpassCreatedAsync(data) {
-  if (!isGoogleSheetsConfigured()) return;
-  addOutpassToSheet(data).catch((err) => {
-    logger.warn('Google Sheets append failed (non-fatal)', {
-      outpassId: data.outpassId || data.requestCode,
-      error: err?.message,
-    });
+function withTimeout(promise, ms = 10000) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Google Sheets request timed out after ${ms}ms`)), ms);
   });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-function syncOutpassUpdatedAsync(outpassCode, updates, fallbackData = null) {
-  if (!isGoogleSheetsConfigured()) return;
-  updateOutpassInSheet(outpassCode, updates, fallbackData).catch((err) => {
-    logger.warn('Google Sheets update failed (non-fatal)', {
+/**
+ * Awaited safe helpers (with 10s timeout + try/catch) so Google Sheets updates
+ * reliably complete before the HTTP response finishes, while still ensuring
+ * any Sheets error NEVER breaks outpass creation, approval, or gate scanning.
+ */
+async function syncOutpassCreatedAsync(data) {
+  if (!isGoogleSheetsConfigured()) return { skipped: true };
+  try {
+    return await withTimeout(addOutpassToSheet(data), 10000);
+  } catch (err) {
+    logger.error('Google Sheets append failed (non-fatal)', {
+      outpassId: data.outpassId || data.requestCode,
+      error: err?.message,
+      details: err?.response?.data || null,
+    });
+    return { failed: true, error: err?.message };
+  }
+}
+
+async function syncOutpassUpdatedAsync(outpassCode, updates, fallbackData = null) {
+  if (!isGoogleSheetsConfigured()) return { skipped: true };
+  try {
+    return await withTimeout(updateOutpassInSheet(outpassCode, updates, fallbackData), 10000);
+  } catch (err) {
+    logger.error('Google Sheets update failed (non-fatal)', {
       outpassId: outpassCode,
       error: err?.message,
+      details: err?.response?.data || null,
     });
-  });
+    return { failed: true, error: err?.message };
+  }
 }
 
 async function verifyGoogleSheetsConnection() {
