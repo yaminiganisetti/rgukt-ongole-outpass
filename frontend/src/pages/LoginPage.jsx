@@ -97,6 +97,7 @@ export function LoginPage() {
   const [scanningDoc, setScanningDoc] = useState(null);
   const [cameraField, setCameraField] = useState(null); // 'front' | 'back' | 'undertaking' | null
   const [docError, setDocError] = useState('');
+  const [docNotice, setDocNotice] = useState('');
   const [compressingDoc, setCompressingDoc] = useState(null);
   const fileInputRefs = useRef({});
 
@@ -168,6 +169,7 @@ export function LoginPage() {
     setServerError('');
     setStaffRegSuccess('');
     setDocError('');
+    setDocNotice('');
     loginForm.clearErrors();
     registerForm.clearErrors();
     staffRegisterForm.clearErrors();
@@ -176,6 +178,7 @@ export function LoginPage() {
   async function handleDocUpload(field, file) {
     if (!file) return;
     setDocError('');
+    setDocNotice('');
     setCompressingDoc(field);
     try {
       // Compress & validate image format/size first
@@ -211,21 +214,20 @@ export function LoginPage() {
             return;
           }
 
-          if (field === 'back' && (!result.parentPhones || result.parentPhones.length === 0)) {
-            setIdCardBack('');
-            setIdBackPhones([]);
-            setDocError(
-              'Parent mobile number not found on ID Back. Upload a clearer, well-lit photo of the back side.'
-            );
-            return;
-          }
-
           if (field === 'front') {
             setIdCardFront(dataUrl);
           } else {
             setIdCardBack(dataUrl);
-            setIdBackPhones(result.parentPhones);
-            registerForm.setValue('emergencyContact', result.parentPhones[0], { shouldValidate: true });
+            if (result.parentPhones?.length > 0) {
+              setIdBackPhones(result.parentPhones);
+              registerForm.setValue('emergencyContact', result.parentPhones[0], { shouldValidate: true });
+            } else {
+              setIdBackPhones([]);
+              if (result.suggestedPhone && !registerForm.getValues('emergencyContact')?.trim()) {
+                registerForm.setValue('emergencyContact', result.suggestedPhone, { shouldValidate: true });
+              }
+              setDocNotice('ID Back verified. Check or enter Parent Phone above.');
+            }
           }
         } catch {
           if (field === 'front') {
@@ -293,10 +295,6 @@ export function LoginPage() {
     }
     if (await areImagesLikelySame(idCardFront, idCardBack)) {
       setDocError('ID Front and ID Back cannot be the same photo. Please upload both sides.');
-      return;
-    }
-    if (idBackPhones.length === 0) {
-      setDocError('Parent mobile number must be extracted from your ID Back. Please re-upload a clearer Back photo.');
       return;
     }
     if (values.gender === 'FEMALE' && !undertakingLetter) {
@@ -820,6 +818,7 @@ export function LoginPage() {
                   </div>
 
                   {docError && <Alert tone="error" className="py-2 text-xs">{docError}</Alert>}
+                  {!docError && docNotice && <Alert tone="warning" className="py-2 text-xs">{docNotice}</Alert>}
 
                   <div className={`grid grid-cols-1 gap-2.5 ${selectedGender === 'FEMALE' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
                     {[
@@ -838,6 +837,7 @@ export function LoginPage() {
                         clear: () => {
                           setIdCardBack('');
                           setIdBackPhones([]);
+                          setDocNotice('');
                         },
                       },
                       ...(selectedGender === 'FEMALE'

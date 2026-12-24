@@ -125,20 +125,20 @@ export function StudentProfilePage() {
             setError(result.reason || 'Please upload a valid college ID card photo.');
             return;
           }
-          if (field === 'back' && (!result.parentPhones || result.parentPhones.length === 0)) {
-            setError(
-              'Parent mobile number not found on ID Back. Upload a clearer, well-lit photo of the back side.'
-            );
-            return;
-          }
-
           if (field === 'front') {
             setNewFront(dataUrl);
           } else {
             setNewBack(dataUrl);
-            setPhonesTouched(true);
-            setIdPhones(result.parentPhones);
-            setValue('emergencyContact', result.parentPhones[0], { shouldValidate: true });
+            if (result.parentPhones?.length > 0) {
+              setPhonesTouched(true);
+              setIdPhones(result.parentPhones);
+              setValue('emergencyContact', result.parentPhones[0], { shouldValidate: true });
+            } else if (result.suggestedPhone && !getValues('emergencyContact')?.trim()) {
+              setValue('emergencyContact', result.suggestedPhone, { shouldValidate: true });
+              setSuccess('ID Back verified. Check or enter Parent Phone.');
+            } else {
+              setSuccess('ID Back verified. Check or enter Parent Phone.');
+            }
           }
         } catch {
           setError('Could not verify ID card photo. Please upload a clearer photo.');

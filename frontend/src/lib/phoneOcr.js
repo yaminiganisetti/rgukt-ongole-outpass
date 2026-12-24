@@ -5,6 +5,7 @@
 
 let workerPromise = null;
 let digitWorkerPromise = null;
+let sparseWorkerPromise = null;
 
 async function getOcrWorker() {
   if (!workerPromise) {
@@ -21,6 +22,30 @@ async function getOcrWorker() {
     return await workerPromise;
   } catch (err) {
     workerPromise = null;
+    throw err;
+  }
+}
+
+/**
+ * Sparse-text Tesseract worker (PSM 11) for finding isolated printed/pen-written
+ * phone numbers on busy physical ID cards surrounded by background graphics.
+ */
+async function getSparseWorker() {
+  if (!sparseWorkerPromise) {
+    sparseWorkerPromise = (async () => {
+      const { createWorker } = await import('tesseract.js');
+      const worker = await createWorker('eng');
+      await worker.setParameters({
+        tessedit_pageseg_mode: '11',
+        preserve_interword_spaces: '1',
+      });
+      return worker;
+    })();
+  }
+  try {
+    return await sparseWorkerPromise;
+  } catch (err) {
+    sparseWorkerPromise = null;
     throw err;
   }
 }
@@ -1146,13 +1171,68 @@ export function verifyIdCardText(rawText, side = 'front', expectedRollNumber = '
 }
 
 /**
+ * Builds a zoomed center-cropped pen-ink adaptive canvas (drops noisy outer borders
+ * when a physical ID card is photographed sitting on a patterned table or poster).
+ */
+function buildCenterZoomInkCanvas(img, marginRatio = 0.14) {
+  const origW = img.naturalWidth || img.width;
+  const origH = img.naturalHeight || img.height;
+  const sx = Math.max(0, Math.floor(origW * marginRatio));
+  const sy = Math.max(0, Math.floor(origH * marginRatio));
+  const sw = Math.max(1, origW - sx * 2);
+  const sh = Math.max(1, origH - sy * 2);
+
+  let scale = 1;
+  const maxDim = Math.max(sw, sh);
+  if (maxDim < 1500) scale = Math.min(2.8, 1850 / maxDim);
+  else if (maxDim > 2100) scale = 2100 / maxDim;
+
+  const width = Math.max(1, Math.round(sw * scale));
+  const height = Math.max(1, Math.round(sh * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, width, height);
+
+  try {
+    const imgData = ctx.getImageData(0, 0, width, height);
+    const d = imgData.data;
+    const ink = new Uint8Array(width * height);
+    for (let i = 0, p = 0; i < d.length; i += 4, p += 1) {
+      ink[p] = inkGrayFromRgb(d[i], d[i + 1], d[i + 2]);
+    }
+    const radius = Math.max(12, Math.round(Math.min(width, height) / 28));
+    const bin = applyAdaptiveThreshold(ink, width, height, radius, 13);
+    for (let i = 0, p = 0; i < d.length; i += 4, p += 1) {
+      const v = bin[p];
+      d[i] = v;
+      d[i + 1] = v;
+      d[i + 2] = v;
+      d[i + 3] = 255;
+    }
+    ctx.putImageData(imgData, 0, 0);
+  } catch {
+    // Keep drawn canvas if pixel read fails
+  }
+
+  return { canvas, offsetX: sx, offsetY: sy, cropSize: { width: sw, height: sh } };
+}
+
+/**
  * Verifies an uploaded College ID card photo (Front or Back) via OCR.
- * For Back side, strictly requires extracting a valid parent mobile number,
- * and runs a cropped contrast-stretched rescue pass if the first two passes miss it.
+ * For Back side, runs multi-pass + center-zoom + sparse-text + digit-only OCR
+ * to extract parent mobile numbers (both digital/printed and pen-written).
+ * If the card IS verified as a real RGUKT ID Back but pen-written digits are
+ * still unreadable by OCR, returns { isValid: true, needsManualPhone: true }
+ * instead of blocking the student from uploading a valid physical card.
  */
 export async function verifyAndScanIdCard(source, side = 'front', expectedRollNumber = '') {
   if (!source) {
-    return { isValid: false, reason: 'No image selected.', parentPhones: [] };
+    return { isValid: false, reason: 'No image selected.', parentPhones: [], needsManualPhone: false };
   }
 
   const { canvases, img } = await prepareOcrBundle(source);
@@ -1205,6 +1285,36 @@ export async function verifyAndScanIdCard(source, side = 'front', expectedRollNu
     }
   }
 
+  // Center-card zoomed sparse-text (PSM 11) rescue pass for small physical ID cards
+  // photographed on busy tables/posters where default layout analysis loses pen text.
+  if (img && side === 'back' && candidates.length === 0) {
+    try {
+      const sparseWorker = await getSparseWorker();
+      const { canvas: zoomCanvas, offsetX, offsetY, cropSize } = buildCenterZoomInkCanvas(img, 0.14);
+      const zoomRes = await sparseWorker.recognize(zoomCanvas);
+      const zoomText = zoomRes?.data?.text || '';
+      if (zoomText) {
+        texts.push(zoomText);
+        combinedText = texts.join('\n');
+        check = verifyIdCardText(combinedText, side, expectedRollNumber);
+        const extracted = extractLineCandidates(zoomRes?.data, canvases.length + 2, {
+          canvasSize: { width: zoomCanvas.width, height: zoomCanvas.height },
+          origSize: cropSize,
+          cropOffsetY: offsetY,
+        });
+        // Adjust horizontal bbox back into original image coordinates
+        for (const box of extracted.lineBoxes) {
+          box.bbox.x0 = Math.min(origSize.width, box.bbox.x0 + offsetX);
+          box.bbox.x1 = Math.min(origSize.width, box.bbox.x1 + offsetX);
+          lineBoxes.push(box);
+        }
+        candidates.push(...extracted.candidates);
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
   // Bottom-crop ink-stretch rescue pass when dark headers/glare still hide phone numbers
   if (side === 'back' && lineBoxes.length === 0 && candidates.length === 0 && img) {
     try {
@@ -1226,7 +1336,7 @@ export async function verifyAndScanIdCard(source, side = 'front', expectedRollNu
         check = verifyIdCardText(combinedText, side, expectedRollNumber);
       }
     } catch {
-      // Non-fatal: fall through to strict missing-phone check below
+      // Non-fatal
     }
   }
 
@@ -1236,20 +1346,34 @@ export async function verifyAndScanIdCard(source, side = 'front', expectedRollNu
     candidates.push(...digitVerified);
   }
 
-  const parentPhones =
-    side === 'back'
-      ? rankAndDedupeCandidates(candidates, { parentOnly: true, minSinglePassConf: 55 })
-      : [];
-
   if (side === 'back' && !check.isValid) {
-    return { isValid: false, reason: check.reason, parentPhones: [] };
+    return { isValid: false, reason: check.reason, parentPhones: [], needsManualPhone: false };
   }
 
+  // High-confidence parent phone extraction (accepts labeled single-pass reads >= 40)
+  const highConfPhones =
+    side === 'back'
+      ? rankAndDedupeCandidates(candidates, { parentOnly: true, minSinglePassConf: 48 })
+      : [];
+
+  let parentPhones = highConfPhones;
   if (side === 'back' && parentPhones.length === 0) {
+    const labeledCandidates = candidates.filter((c) => (c.isParentLine || c.isPhoneLine) && !c.isExcludedLine);
+    if (labeledCandidates.length > 0) {
+      parentPhones = rankAndDedupeCandidates(labeledCandidates, { parentOnly: true, minSinglePassConf: 35 });
+    }
+  }
+
+  // If verified as a real RGUKT ID Back but pen-written digits could not be read reliably,
+  // allow the photo and ask the student to enter Parent Phone manually instead of deadlocking.
+  if (side === 'back' && parentPhones.length === 0) {
+    const softGuess = rankAndDedupeCandidates(candidates, { parentOnly: true, minSinglePassConf: 0 });
     return {
-      isValid: false,
-      reason: 'Could not read parent mobile number clearly from ID Back. Upload a clearer, well-lit photo with neat digits.',
+      isValid: true,
+      reason: '',
       parentPhones: [],
+      suggestedPhone: softGuess[0] || '',
+      needsManualPhone: true,
     };
   }
 
@@ -1257,6 +1381,8 @@ export async function verifyAndScanIdCard(source, side = 'front', expectedRollNu
     isValid: check.isValid,
     reason: check.reason,
     parentPhones,
+    suggestedPhone: '',
+    needsManualPhone: false,
   };
 }
 
