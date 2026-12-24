@@ -111,43 +111,47 @@ function extractJsonObject(rawText) {
   }
 }
 
-async function analyzeDocumentImage({ dataUrl, side, expectedRollNumber = '' }) {
-  if (!isGeminiConfigured()) {
-    return { configured: false, available: false };
-  }
+function buildModelCandidates() {
+  const configured = getModel();
+  const list = [configured, 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'];
+  return [...new Set(list.filter(Boolean))];
+}
 
-  const parsedImg = parseDataUrl(dataUrl);
-  if (!parsedImg) {
-    return { configured: true, available: false };
+function buildGenerationConfig(model) {
+  const config = {
+    temperature: 0,
+    maxOutputTokens: 1024,
+    responseMimeType: 'application/json',
+  };
+  // Disable thinking tokens on Gemini 2.5 models so they never truncate short JSON responses
+  if (/^gemini-2\.5-/i.test(model)) {
+    config.thinkingConfig = { thinkingBudget: 0 };
   }
+  return config;
+}
 
-  const model = getModel();
-  const apiKey = getApiKey();
+async function callGeminiModel({ model, apiKey, parsedImg, prompt, side }) {
   const url = `${GEMINI_API_BASE}/${encodeURIComponent(model)}:generateContent`;
-
   const body = {
     contents: [
       {
         parts: [
-          { text: buildPrompt(side, expectedRollNumber) },
+          { text: prompt },
           {
-            inline_data: {
-              mime_type: parsedImg.mimeType,
+            inlineData: {
+              mimeType: parsedImg.mimeType,
               data: parsedImg.base64,
             },
           },
         ],
       },
     ],
-    generationConfig: {
-      temperature: 0,
-      maxOutputTokens: 256,
-      responseMimeType: 'application/json',
-    },
+    generationConfig: buildGenerationConfig(model),
   };
 
+  let res;
   try {
-    const res = await fetch(url, {
+    res = await fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -156,92 +160,156 @@ async function analyzeDocumentImage({ dataUrl, side, expectedRollNumber = '' }) 
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
+  } catch (err) {
+    return {
+      ok: false,
+      retryable: true,
+      errorCode: err?.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK_ERROR',
+      detail: err?.message || 'Request failed',
+    };
+  }
 
-    if (!res.ok) {
-      logger.warn('Gemini Vision API returned non-OK status', { status: res.status, side });
-      return { configured: true, available: false };
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    const retryable = res.status === 404 || res.status === 429 || res.status >= 500 || (res.status === 400 && /thinking|model/i.test(errText));
+    return {
+      ok: false,
+      retryable,
+      errorCode: `HTTP_${res.status}`,
+      detail: errText.slice(0, 200),
+    };
+  }
+
+  const payload = await res.json().catch(() => null);
+  const parts = Array.isArray(payload?.candidates?.[0]?.content?.parts)
+    ? payload.candidates[0].content.parts
+    : [];
+  const candidateText = parts
+    .filter((p) => !p?.thought)
+    .map((p) => p?.text || '')
+    .join('')
+    .replace(/```json\s*|```/gi, '')
+    .trim();
+
+  const json = extractJsonObject(candidateText);
+  if (!json || typeof json !== 'object') {
+    return {
+      ok: false,
+      retryable: true,
+      errorCode: 'PARSE_ERROR',
+      detail: `finishReason=${payload?.candidates?.[0]?.finishReason || 'unknown'} side=${side}`,
+    };
+  }
+
+  return { ok: true, json, model };
+}
+
+async function analyzeDocumentImage({ dataUrl, side, expectedRollNumber = '' }) {
+  if (!isGeminiConfigured()) {
+    return { configured: false, available: false };
+  }
+
+  const parsedImg = parseDataUrl(dataUrl);
+  if (!parsedImg) {
+    return { configured: true, available: false, errorCode: 'INVALID_IMAGE' };
+  }
+
+  const apiKey = getApiKey();
+  const prompt = buildPrompt(side, expectedRollNumber);
+  const models = buildModelCandidates();
+
+  let lastErrorCode = 'UNKNOWN';
+  let result = null;
+  for (const model of models) {
+    const attempt = await callGeminiModel({ model, apiKey, parsedImg, prompt, side });
+    if (attempt.ok) {
+      result = attempt;
+      break;
     }
+    lastErrorCode = attempt.errorCode;
+    logger.warn('Gemini Vision attempt failed', {
+      model,
+      side,
+      errorCode: attempt.errorCode,
+      detail: attempt.detail,
+    });
+    if (!attempt.retryable) break;
+  }
 
-    const payload = await res.json();
-    const candidateText =
-      payload?.candidates?.[0]?.content?.parts?.map((p) => p?.text || '').join('') || '';
-    const json = extractJsonObject(candidateText);
-    if (!json || typeof json !== 'object') {
-      logger.warn('Gemini Vision API returned unparseable JSON', { side });
-      return { configured: true, available: false };
-    }
+  if (!result) {
+    return { configured: true, available: false, errorCode: lastErrorCode };
+  }
 
-    if (side === 'undertaking') {
-      return {
-        configured: true,
-        available: true,
-        source: 'gemini',
-        isValid: true,
-        reason: '',
-        parentPhones: [],
-        undertakingPhones: normalizePhoneArray(json.phones),
-        needsManualPhone: false,
-      };
-    }
+  const { json, model } = result;
 
-    const isValid = Boolean(json.isValid);
-    const defaultRejectReason =
-      side === 'front'
-        ? json.sideDetected === 'back'
-          ? 'This looks like the ID card Back. Please upload the Front side.'
-          : 'Only RGUKT ID cards are accepted. Upload a clear RGUKT ID Front.'
-        : json.sideDetected === 'front'
-          ? 'This looks like the ID card Front. Please upload the Back side.'
-          : 'This is not a valid RGUKT ID card Back photo. Upload a clear RGUKT ID Back.';
-
-    if (!isValid) {
-      return {
-        configured: true,
-        available: true,
-        source: 'gemini',
-        isValid: false,
-        reason: String(json.reason || '').trim() || defaultRejectReason,
-        parentPhones: [],
-        undertakingPhones: [],
-        needsManualPhone: false,
-      };
-    }
-
-    if (side === 'front') {
-      return {
-        configured: true,
-        available: true,
-        source: 'gemini',
-        isValid: true,
-        reason: '',
-        parentPhones: [],
-        undertakingPhones: [],
-        needsManualPhone: false,
-      };
-    }
-
-    // Back side: accept phone only when Gemini returned a valid 10-digit mobile with high/medium confidence
-    const confidence = String(json.confidence || '').toLowerCase();
-    const normalizedParent =
-      confidence === 'low' ? null : normalizeIndianMobile(json.parentPhone);
-
+  if (side === 'undertaking') {
     return {
       configured: true,
       available: true,
       source: 'gemini',
+      model,
       isValid: true,
       reason: '',
-      parentPhones: normalizedParent ? [normalizedParent] : [],
-      undertakingPhones: [],
-      needsManualPhone: !normalizedParent,
+      parentPhones: [],
+      undertakingPhones: normalizePhoneArray(json.phones),
+      needsManualPhone: false,
     };
-  } catch (err) {
-    logger.warn('Gemini Vision request failed; falling back to local OCR', {
-      side,
-      error: err?.message || 'Unknown error',
-    });
-    return { configured: true, available: false };
   }
+
+  const isValid = Boolean(json.isValid);
+  const defaultRejectReason =
+    side === 'front'
+      ? json.sideDetected === 'back'
+        ? 'This looks like the ID card Back. Please upload the Front side.'
+        : 'Only RGUKT ID cards are accepted. Upload a clear RGUKT ID Front.'
+      : json.sideDetected === 'front'
+        ? 'This looks like the ID card Front. Please upload the Back side.'
+        : 'This is not a valid RGUKT ID card Back photo. Upload a clear RGUKT ID Back.';
+
+  if (!isValid) {
+    return {
+      configured: true,
+      available: true,
+      source: 'gemini',
+      model,
+      isValid: false,
+      reason: String(json.reason || '').trim() || defaultRejectReason,
+      parentPhones: [],
+      undertakingPhones: [],
+      needsManualPhone: false,
+    };
+  }
+
+  if (side === 'front') {
+    return {
+      configured: true,
+      available: true,
+      source: 'gemini',
+      model,
+      isValid: true,
+      reason: '',
+      parentPhones: [],
+      undertakingPhones: [],
+      needsManualPhone: false,
+    };
+  }
+
+  // Back side: accept phone only when Gemini returned a valid 10-digit mobile with high/medium confidence
+  const confidence = String(json.confidence || '').toLowerCase();
+  const normalizedParent =
+    confidence === 'low' ? null : normalizeIndianMobile(json.parentPhone);
+
+  return {
+    configured: true,
+    available: true,
+    source: 'gemini',
+    model,
+    isValid: true,
+    reason: '',
+    parentPhones: normalizedParent ? [normalizedParent] : [],
+    undertakingPhones: [],
+    needsManualPhone: !normalizedParent,
+  };
 }
 
 module.exports = {
