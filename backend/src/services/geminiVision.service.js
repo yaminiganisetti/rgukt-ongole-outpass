@@ -14,7 +14,7 @@ function getApiKey() {
 }
 
 function getModel() {
-  return String(env.GEMINI_MODEL || process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
+  return String(env.GEMINI_MODEL || process.env.GEMINI_MODEL || 'gemini-flash-latest').trim();
 }
 
 function parseDataUrl(dataUrl) {
@@ -111,10 +111,67 @@ function extractJsonObject(rawText) {
   }
 }
 
+let discoveredModelsCache = { list: [], expiresAt: 0 };
+
 function buildModelCandidates() {
   const configured = getModel();
-  const list = [configured, 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'];
+  const list = [
+    configured,
+    'gemini-flash-latest',
+    'gemini-3.8-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-2.5-flash',
+    'gemini-2.0-flash',
+  ];
   return [...new Set(list.filter(Boolean))];
+}
+
+/**
+ * Discovers active Flash models supporting generateContent directly from the Gemini API
+ * so the service stays working automatically when Google retires/renames model versions.
+ */
+async function discoverFlashModels(apiKey) {
+  if (discoveredModelsCache.list.length > 0 && Date.now() < discoveredModelsCache.expiresAt) {
+    return discoveredModelsCache.list;
+  }
+  try {
+    const res = await fetch(`${GEMINI_API_BASE}?pageSize=100`, {
+      method: 'GET',
+      headers: { 'x-goog-api-key': apiKey },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return [];
+    const data = await res.json().catch(() => null);
+    const models = Array.isArray(data?.models) ? data.models : [];
+    const usable = models
+      .filter(
+        (m) =>
+          Array.isArray(m?.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes('generateContent') &&
+          /gemini/i.test(m?.name || '') &&
+          /flash/i.test(m?.name || '') &&
+          !/tts|image|audio|embedding|live/i.test(m?.name || '')
+      )
+      .map((m) => String(m.name).replace(/^models\//, ''));
+
+    // Prefer gemini-flash-latest, then non-preview/exp flash models (newest first)
+    usable.sort((a, b) => {
+      if (a === 'gemini-flash-latest') return -1;
+      if (b === 'gemini-flash-latest') return 1;
+      const aExp = /preview|exp/i.test(a) ? 1 : 0;
+      const bExp = /preview|exp/i.test(b) ? 1 : 0;
+      if (aExp !== bExp) return aExp - bExp;
+      return b.localeCompare(a, undefined, { numeric: true });
+    });
+
+    const picked = usable.slice(0, 4);
+    if (picked.length > 0) {
+      discoveredModelsCache = { list: picked, expiresAt: Date.now() + 6 * 60 * 60 * 1000 };
+    }
+    return picked;
+  } catch {
+    return [];
+  }
 }
 
 function buildGenerationConfig(model) {
@@ -216,17 +273,22 @@ async function analyzeDocumentImage({ dataUrl, side, expectedRollNumber = '' }) 
 
   const apiKey = getApiKey();
   const prompt = buildPrompt(side, expectedRollNumber);
-  const models = buildModelCandidates();
+  const tried = new Set();
+  const initialModels = buildModelCandidates();
 
   let lastErrorCode = 'UNKNOWN';
   let result = null;
-  for (const model of models) {
+  let allNotFound = true;
+
+  for (const model of initialModels) {
+    tried.add(model);
     const attempt = await callGeminiModel({ model, apiKey, parsedImg, prompt, side });
     if (attempt.ok) {
       result = attempt;
       break;
     }
     lastErrorCode = attempt.errorCode;
+    if (attempt.errorCode !== 'HTTP_404') allNotFound = false;
     logger.warn('Gemini Vision attempt failed', {
       model,
       side,
@@ -234,6 +296,28 @@ async function analyzeDocumentImage({ dataUrl, side, expectedRollNumber = '' }) 
       detail: attempt.detail,
     });
     if (!attempt.retryable) break;
+  }
+
+  // If every static model name returned 404, query Gemini /models to auto-discover an active Flash model
+  if (!result && allNotFound) {
+    const discovered = await discoverFlashModels(apiKey);
+    for (const model of discovered) {
+      if (tried.has(model)) continue;
+      tried.add(model);
+      const attempt = await callGeminiModel({ model, apiKey, parsedImg, prompt, side });
+      if (attempt.ok) {
+        result = attempt;
+        break;
+      }
+      lastErrorCode = attempt.errorCode;
+      logger.warn('Gemini Vision discovered model failed', {
+        model,
+        side,
+        errorCode: attempt.errorCode,
+        detail: attempt.detail,
+      });
+      if (!attempt.retryable) break;
+    }
   }
 
   if (!result) {
