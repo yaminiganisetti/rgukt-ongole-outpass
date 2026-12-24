@@ -558,6 +558,23 @@ function extractLineCandidates(ocrData, passIndex, { canvasSize = null, origSize
         }
       } else if (!foundInLine && isLabeledPhoneLine) {
         expandRight = true;
+        // Start crop just after printed label words (e.g. "Parent Ph:") so letters/colons
+        // never leak into the digit-only worker when reading pen-written numbers beside it.
+        const labelWords = lines[idx].words.filter((w) => {
+          const t = String(w?.text || '');
+          return w?.bbox && (PARENT_LABEL_REGEX.test(t) || GENERIC_PHONE_LABEL_REGEX.test(t) || /:$/.test(t));
+        });
+        if (labelWords.length > 0) {
+          const afterLabelX = Math.max(...labelWords.map((w) => w.bbox.x1));
+          if (canvasSize.width - afterLabelX >= Math.max(40, canvasSize.width * 0.2)) {
+            targetBox = {
+              x0: Math.max(targetBox.x0, afterLabelX - 2),
+              y0: targetBox.y0,
+              x1: targetBox.x1,
+              y1: targetBox.y1,
+            };
+          }
+        }
       }
 
       const sx = origSize.width / canvasSize.width;
@@ -583,6 +600,51 @@ function extractLineCandidates(ocrData, passIndex, { canvasSize = null, origSize
     }
   }
   return { candidates, lineBoxes };
+}
+
+/**
+ * Removes thin horizontal fill-in underlines ("Parent Phone: __________") that
+ * glue the bottoms of pen-written digits together when binarized.
+ * Only clears rows belonging to long, thin horizontal segments so digit strokes stay intact.
+ */
+function suppressLongHorizontalLines(bin, width, height) {
+  const out = new Uint8Array(bin);
+  const minRun = Math.max(40, Math.round(width * 0.35));
+
+  for (let y = 1; y < height - 1; y += 1) {
+    const rowOff = y * width;
+    let runStart = -1;
+    for (let x = 0; x <= width; x += 1) {
+      const isBlack = x < width && bin[rowOff + x] === 0;
+      if (isBlack && runStart === -1) {
+        runStart = x;
+      } else if (!isBlack && runStart !== -1) {
+        const runLen = x - runStart;
+        if (runLen >= minRun) {
+          // Verify segment is mostly thin (not a tall dark box or thick digit body)
+          let supportedPixels = 0;
+          for (let rx = runStart; rx < x; rx += 1) {
+            const hasAbove = bin[(y - 1) * width + rx] === 0 && y >= 2 && bin[(y - 2) * width + rx] === 0;
+            const hasBelow = bin[(y + 1) * width + rx] === 0 && y + 2 < height && bin[(y + 2) * width + rx] === 0;
+            if (hasAbove && hasBelow) supportedPixels += 1;
+          }
+          if (supportedPixels < runLen * 0.45) {
+            for (let rx = runStart; rx < x; rx += 1) {
+              // Keep pixels where a vertical stroke crosses straight through the line
+              const crossesVertically =
+                y >= 2 &&
+                y + 2 < height &&
+                bin[(y - 2) * width + rx] === 0 &&
+                bin[(y + 2) * width + rx] === 0;
+              if (!crossesVertically) out[rowOff + rx] = 255;
+            }
+          }
+        }
+        runStart = -1;
+      }
+    }
+  }
+  return out;
 }
 
 /**
@@ -658,7 +720,8 @@ function buildDigitCropCanvases(img, bbox) {
     const span = Math.max(20, hi - lo);
     const threshold = computeOtsuThreshold(ink);
     const adaptiveRadius = Math.max(10, Math.round(h / 2.6));
-    const adapBin = applyAdaptiveThreshold(ink, w, h, adaptiveRadius, 11);
+    const rawAdapBin = applyAdaptiveThreshold(ink, w, h, adaptiveRadius, 11);
+    const adapBin = suppressLongHorizontalLines(rawAdapBin, w, h);
     const boldBin = dilateDarkInkCross(adapBin, w, h);
 
     const bData = binary.ctx.createImageData(w, h);
@@ -863,8 +926,9 @@ const OTHER_GOVT_ID_REGEX = /\b(income\s+tax\s+department|permanent\s+account\s+
 
 // Strict RGUKT identity markers covering ALL campuses & ID card styles
 // (Ongole, Nuzvid, RK Valley/Idupulapaya, Srikakulam, Basar; PUC, B.Tech, M.Tech, old/new layouts)
+// with light OCR-typo tolerance for blurry or pen-filled physical cards.
 const STRICT_RGUKT_REGEX =
-  /\b(r\.?\s*g\.?\s*u\.?\s*k\.?\s*t|rajiv\s+gandhi|knowledge\s+technolog|rgukt[a-z]*\.ac\.in|rgukt\.in|ap\s*iiit|ongole|nuzvid|nuzividu|idupulapaya|r\.?\s*k\.?\s*valley|srikakulam|etcherla|basar|iiit[\s\-]*(ong|nuz|rkv|sklm|basar))\b/i;
+  /\b(r\.?\s*g\.?\s*u\.?\s*[khx]?\s*[t7]|raj[i1l]v\s+gandh[i1l]|kn[o0]wledge\s+techn[o0]l|rgukt[a-z]*\.ac\.in|rgukt\.in|ap\s*iiit|[0o]ng[o0]le|nuzv[i1l]d|nuz[i1l]v[i1l]du|[i1l]dupulapaya|r\.?\s*k\.?\s*valley|sr[i1l]kakula[mn]|etcherla|basar|iiit[\s\-]*([o0]ng|nuz|rkv|sklm|basar))\b/i;
 
 // Common non-RGUKT universities/colleges to reject if uploaded without RGUKT branding
 const NON_RGUKT_INSTITUTION_REGEX =
@@ -872,17 +936,17 @@ const NON_RGUKT_INSTITUTION_REGEX =
 
 // Words shared on Front header (rarely present as main body of Back)
 const ID_UNIVERSITY_KEYWORDS = [
-  /\br\.?\s*g\.?\s*u\.?\s*k\.?\s*t\b/i,
-  /\brajiv\s+gandhi\b/i,
-  /\bongole\b/i,
-  /\bnuzvid\b|\bnuzividu\b/i,
-  /\bidupulapaya\b|\br\.?\s*k\.?\s*valley\b/i,
-  /\bsrikakulam\b|\betcherla\b/i,
+  /\br\.?\s*g\.?\s*u\.?\s*[khx]?\s*[t7]\b/i,
+  /\braj[i1l]v\s+gandh[i1l]\b/i,
+  /\b[0o]ng[o0]le\b/i,
+  /\bnuzv[i1l]d\b|\bnuz[i1l]v[i1l]du\b/i,
+  /\b[i1l]dupulapaya\b|\br\.?\s*k\.?\s*valley\b/i,
+  /\bsr[i1l]kakula[mn]\b|\betcherla\b/i,
   /\bbasar\b/i,
   /\biiit\b/i,
   /\buniversity\b/i,
-  /\bknowledge\b/i,
-  /\btechnolog/i,
+  /\bkn[o0]wledge\b/i,
+  /\btechn[o0]l/i,
   /\brgukt[a-z]*\.ac\.in\b|\brgukt\.in\b/i,
 ];
 
@@ -929,8 +993,9 @@ const ID_BACK_STRONG_KEYWORDS = [
 ];
 
 const BLOOD_GROUP_REGEX = /\b(A|B|AB|O)\s*[+\-\u2212]\b/;
-// Matches any RGUKT campus roll number format (O=Ongole, S=Srikakulam, R=RK Valley, N=Nuzvid, B=Basar)
-const RGUKT_ROLL_REGEX = /\b[osrnb][0o\d]{2}[a-z0-9]{3,6}\b/i;
+// Matches real RGUKT campus roll numbers (O=Ongole, S=Srikakulam, R=RK Valley, N=Nuzvid, B=Basar;
+// also tolerates OCR reading leading O as 0 or internal 0 as O) while blocking words like BOOK123/SOON123.
+const RGUKT_ROLL_REGEX = /\b[osrnb0][0123][0-9o][0-9o]{3,5}\b/i;
 
 function normalizeRollLike(str) {
   return String(str || '').toUpperCase().replace(/[^A-Z0-9]/g, '');

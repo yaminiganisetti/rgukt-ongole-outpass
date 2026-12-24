@@ -9,10 +9,10 @@ const passwordPolicy = z
   .regex(/[0-9]/, 'Password must contain at least one number')
   .regex(/[^A-Za-z0-9]/, 'Password must contain at least one special character');
 
-// Accepts all RGUKT batches across O/S/R/N campuses (e.g. O200001, O210486, O220486, O230123, S240010)
-const STUDENT_ID_PREFIX_REGEX = /^[osrn]\d{2}/i;
-const STUDENT_ID_FULL_REGEX = /^[osrn]\d{2}[a-z0-9]+$/i;
-const STUDENT_EMAIL_REGEX = /^[osrn]\d{2}[a-z0-9]+@rguktong\.ac\.in$/i;
+// Accepts all RGUKT batches across O/S/R/N/B campuses (Ongole, Srikakulam, RK Valley, Nuzvid, Basar)
+const STUDENT_ID_PREFIX_REGEX = /^[osrnb]\d{2}/i;
+const STUDENT_ID_FULL_REGEX = /^[osrnb]\d{2}[a-z0-9]+$/i;
+const STUDENT_EMAIL_REGEX = /^[osrnb]\d{2}[a-z0-9]+@rguktong\.ac\.in$/i;
 const PHONE_REGEX = /^\+?[0-9]{10,15}$/;
 
 const emailSchema = z.string().trim().toLowerCase().email('Enter a valid email address').max(255);
