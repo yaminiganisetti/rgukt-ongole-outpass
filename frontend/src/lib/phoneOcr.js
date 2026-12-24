@@ -433,25 +433,22 @@ function maskNonPhoneNumbers(text) {
 }
 
 /**
- * Repairs common single-character OCR lookalikes (O->0, l/I->1, S->5, B->8, Z->2, G->6)
- * strictly inside numeric-looking runs on labeled phone lines when at least 8 real digits
- * are already present, preventing aggressive guessing or misplaced digits.
+ * Repairs only unambiguous single-character OCR lookalikes (O->0, l/I/|->1)
+ * strictly inside numeric runs on labeled phone lines when >= 9 real digits
+ * are already present. Refuses risky letter guesses (S/B/Z/G) so wrong digits
+ * are never invented.
  */
 function repairPhoneLineText(lineText) {
   if (!PARENT_LABEL_REGEX.test(lineText) && !GENERIC_PHONE_LABEL_REGEX.test(lineText)) {
     return lineText;
   }
-  return lineText.replace(/(?<!\w)[\dOlISBZ|G][\dOlISBZ|G\s\-./()]{8,16}(?!\w)/g, (run) => {
+  return lineText.replace(/(?<!\w)[\dOlI|][\dOlI|\s\-./()]{9,16}(?!\w)/g, (run) => {
     const digitCount = (run.match(/\d/g) || []).length;
     const repaired = run
       .replace(/[Oo]/g, '0')
-      .replace(/[lI|]/g, '1')
-      .replace(/[Ss]/g, '5')
-      .replace(/B/g, '8')
-      .replace(/Z/g, '2')
-      .replace(/G/g, '6');
+      .replace(/[lI|]/g, '1');
     const cleanDigits = repaired.replace(/\D/g, '');
-    if (digitCount >= 8 && cleanDigits.length >= 10 && cleanDigits.length <= 12) {
+    if (digitCount >= 9 && cleanDigits.length >= 10 && cleanDigits.length <= 12) {
       return repaired;
     }
     return run;
@@ -827,11 +824,21 @@ async function verifyBoxesWithDigitWorker(img, rawBoxes, startPassIndex = 10) {
         const res = await digitWorker.recognize(crops[cIdx]);
         const text = maskNonPhoneNumbers(normalizeTextForPhoneScan(res?.data?.text || ''));
         const conf = Number(res?.data?.confidence) || 0;
+        // Inspect per-digit confidence so 1 blurry digit inside a 10-digit number
+        // cannot hide behind a high average line confidence.
+        const digitSymbols = Array.isArray(res?.data?.symbols)
+          ? res.data.symbols.filter((s) => /\d/.test(String(s?.text || '')))
+          : [];
+        const minDigitConf =
+          digitSymbols.length >= 10
+            ? Math.min(...digitSymbols.map((s) => Number(s?.confidence) || 0))
+            : conf;
         const found = extractIndianPhonesFromText(text);
         for (const phone of found) {
           verifiedCandidates.push({
             phone,
             confidence: conf,
+            minDigitConf,
             passIndex: startPassIndex + cIdx,
             isDigitPass: true,
             orderIndex: box.orderIndex,
@@ -853,7 +860,10 @@ async function verifyBoxesWithDigitWorker(img, rawBoxes, startPassIndex = 10) {
  * Aggregates candidates across full-page & digit-only cropped OCR passes using
  * weighted consensus scoring, same-box deduplication, and 1-digit twin pruning.
  */
-function rankAndDedupeCandidates(allCandidates, { parentOnly = false, minSinglePassConf = 0 } = {}) {
+function rankAndDedupeCandidates(
+  allCandidates,
+  { parentOnly = false, minSinglePassConf = 0, strictAgreement = false } = {}
+) {
   const map = new Map();
 
   for (const c of allCandidates) {
@@ -864,6 +874,7 @@ function rankAndDedupeCandidates(allCandidates, { parentOnly = false, minSingleP
       allPasses: new Set(),
       boxKeys: new Set(),
       maxConf: 0,
+      bestMinDigitConf: 0,
       confSum: 0,
       count: 0,
       minOrderIndex: c.orderIndex ?? 999,
@@ -876,6 +887,7 @@ function rankAndDedupeCandidates(allCandidates, { parentOnly = false, minSingleP
     else entry.fullPasses.add(c.passIndex);
     if (c.boxKey) entry.boxKeys.add(c.boxKey);
     entry.maxConf = Math.max(entry.maxConf, c.confidence);
+    entry.bestMinDigitConf = Math.max(entry.bestMinDigitConf, c.minDigitConf ?? c.confidence);
     entry.confSum += c.confidence;
     entry.count += 1;
     if (c.orderIndex !== undefined) entry.minOrderIndex = Math.min(entry.minOrderIndex, c.orderIndex);
@@ -933,10 +945,33 @@ function rankAndDedupeCandidates(allCandidates, { parentOnly = false, minSingleP
     const nonExcluded = pruned.filter((c) => c.excludedHits === 0 || c.parentHits > 0);
     const chosen = nonExcluded[0] || pruned[0];
     if (!chosen) return [];
-    // Refuse low-confidence single-pass guesses so a wrong digit is never stored
-    if (minSinglePassConf > 0 && chosen.allPasses.size === 1 && chosen.maxConf < minSinglePassConf) {
+
+    // Strict anti-misread gate: NEVER return a guessed or conflicting digit!
+    if (strictAgreement) {
+      // Single-pass reads must have very high overall AND per-digit confidence.
+      if (chosen.allPasses.size < 2 && (chosen.maxConf < 78 || chosen.bestMinDigitConf < 55)) {
+        return [];
+      }
+      // If another near-twin candidate (differs by 1-2 digits) appeared in raw reads
+      // and the winner does NOT have a clear >= 2 pass lead, refuse to guess.
+      const conflictingTwin = items.find(
+        (other) =>
+          other.phone !== chosen.phone &&
+          hammingDistance(other.phone, chosen.phone) <= 2 &&
+          other.allPasses.size >= 1 &&
+          chosen.allPasses.size - other.allPasses.size < 2
+      );
+      if (conflictingTwin) {
+        return [];
+      }
+      // Reject if even the best digit-verified read still had a very blurry digit.
+      if (chosen.digitPasses.size > 0 && chosen.bestMinDigitConf < 40 && chosen.allPasses.size < 3) {
+        return [];
+      }
+    } else if (minSinglePassConf > 0 && chosen.allPasses.size === 1 && chosen.maxConf < minSinglePassConf) {
       return [];
     }
+
     return [chosen.phone];
   }
 
@@ -1350,29 +1385,20 @@ export async function verifyAndScanIdCard(source, side = 'front', expectedRollNu
     return { isValid: false, reason: check.reason, parentPhones: [], needsManualPhone: false };
   }
 
-  // High-confidence parent phone extraction (accepts labeled single-pass reads >= 40)
-  const highConfPhones =
+  // Strict verified parent phone extraction: requires multi-pass agreement
+  // (or very high per-digit confidence) and refuses to guess between conflicting digits.
+  const parentPhones =
     side === 'back'
-      ? rankAndDedupeCandidates(candidates, { parentOnly: true, minSinglePassConf: 48 })
+      ? rankAndDedupeCandidates(candidates, { parentOnly: true, strictAgreement: true })
       : [];
 
-  let parentPhones = highConfPhones;
+  // Never prefill an unverified low-confidence guess into Parent Phone!
   if (side === 'back' && parentPhones.length === 0) {
-    const labeledCandidates = candidates.filter((c) => (c.isParentLine || c.isPhoneLine) && !c.isExcludedLine);
-    if (labeledCandidates.length > 0) {
-      parentPhones = rankAndDedupeCandidates(labeledCandidates, { parentOnly: true, minSinglePassConf: 35 });
-    }
-  }
-
-  // If verified as a real RGUKT ID Back but pen-written digits could not be read reliably,
-  // allow the photo and ask the student to enter Parent Phone manually instead of deadlocking.
-  if (side === 'back' && parentPhones.length === 0) {
-    const softGuess = rankAndDedupeCandidates(candidates, { parentOnly: true, minSinglePassConf: 0 });
     return {
       isValid: true,
       reason: '',
       parentPhones: [],
-      suggestedPhone: softGuess[0] || '',
+      suggestedPhone: '',
       needsManualPhone: true,
     };
   }
@@ -1512,7 +1538,7 @@ export async function extractParentPhoneFromIdBack(source) {
     candidates.push(...digitVerified);
   }
 
-  return rankAndDedupeCandidates(candidates, { parentOnly: true, minSinglePassConf: 55 });
+  return rankAndDedupeCandidates(candidates, { parentOnly: true, strictAgreement: true });
 }
 
 /**

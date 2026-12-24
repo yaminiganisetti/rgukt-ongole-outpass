@@ -12,11 +12,10 @@ import { ACADEMIC_YEAR_OPTIONS } from '../../lib/authSchemas';
 import { contactProfileSchema } from '../../lib/outpassSchemas';
 import {
   areImagesLikelySame,
-  extractUndertakingPhones,
   formatPhoneDisplay,
   normalizePhoneList,
-  verifyAndScanIdCard,
 } from '../../lib/phoneOcr';
+import { scanIdCardSmart, scanUndertakingSmart } from '../../lib/documentScanner';
 
 export function StudentProfilePage() {
   const { reloadProfile } = useAuth();
@@ -120,7 +119,7 @@ export function StudentProfilePage() {
 
         setScanningDoc(field);
         try {
-          const result = await verifyAndScanIdCard(file, field, student?.rollNumber || '');
+          const result = await scanIdCardSmart(file, dataUrl, field, student?.rollNumber || '');
           if (!result.isValid) {
             setError(result.reason || 'Please upload a valid college ID card photo.');
             return;
@@ -133,11 +132,8 @@ export function StudentProfilePage() {
               setPhonesTouched(true);
               setIdPhones(result.parentPhones);
               setValue('emergencyContact', result.parentPhones[0], { shouldValidate: true });
-            } else if (result.suggestedPhone && !getValues('emergencyContact')?.trim()) {
-              setValue('emergencyContact', result.suggestedPhone, { shouldValidate: true });
-              setSuccess('ID Back verified. Check or enter Parent Phone.');
             } else {
-              setSuccess('ID Back verified. Check or enter Parent Phone.');
+              setSuccess('ID Back verified. Enter exact Parent Phone.');
             }
           }
         } catch {
@@ -151,7 +147,7 @@ export function StudentProfilePage() {
       setNewUndertaking(dataUrl);
       setScanningDoc('undertaking');
       try {
-        const found = await extractUndertakingPhones(file);
+        const found = await scanUndertakingSmart(file, dataUrl);
         if (found.length > 0) {
           setPhonesTouched(true);
           setUndPhones(found);

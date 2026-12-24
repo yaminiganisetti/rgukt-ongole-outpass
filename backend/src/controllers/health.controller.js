@@ -1,5 +1,6 @@
 const { sendSuccess, sendError } = require('../utils/errors');
 const { isGoogleSheetsConfigured } = require('../services/googleSheets');
+const { isGeminiConfigured } = require('../services/geminiVision.service');
 
 function createHealthController(prisma) {
   return {
@@ -16,6 +17,7 @@ function createHealthController(prisma) {
             status: 'READY',
             database: 'CONNECTED',
             googleSheetsConfigured: isGoogleSheetsConfigured(),
+            geminiVisionConfigured: isGeminiConfigured(),
             timestamp: new Date().toISOString(),
           },
           'Database connection healthy'

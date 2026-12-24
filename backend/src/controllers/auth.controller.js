@@ -1,5 +1,6 @@
 const { sendSuccess } = require('../utils/errors');
 const { setRefreshCookie, clearRefreshCookie, readRefreshCookie } = require('../utils/cookies');
+const { analyzeDocumentImage } = require('../services/geminiVision.service');
 
 function createAuthController(authService) {
   return {
@@ -23,6 +24,18 @@ function createAuthController(authService) {
       try {
         const result = await authService.registerStaff({ payload: req.body, req });
         return sendSuccess(res, result, result.message, 201);
+      } catch (err) {
+        return next(err);
+      }
+    },
+    async scanDocument(req, res, next) {
+      try {
+        const result = await analyzeDocumentImage({
+          dataUrl: req.body.imageDataUrl,
+          side: req.body.side,
+          expectedRollNumber: req.body.expectedRollNumber || '',
+        });
+        return sendSuccess(res, result, result.available ? 'Document scanned' : 'Vision OCR unavailable');
       } catch (err) {
         return next(err);
       }

@@ -100,6 +100,12 @@ const registerStaffSchema = z.object({
   password: passwordPolicy,
 });
 
+const scanDocumentSchema = z.object({
+  imageDataUrl: documentImageSchema,
+  side: z.enum(['front', 'back', 'undertaking']),
+  expectedRollNumber: z.string().trim().max(40).optional().or(z.literal('')),
+});
+
 const forgotPasswordSchema = z.object({ email: emailSchema });
 
 const resetPasswordSchema = z
@@ -162,6 +168,7 @@ module.exports = {
   loginSchema,
   registerStudentSchema,
   registerStaffSchema,
+  scanDocumentSchema,
   forgotPasswordSchema,
   resetPasswordSchema,
   changePasswordSchema,

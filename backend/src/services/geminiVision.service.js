@@ -1,0 +1,252 @@
+const { env } = require('../config/env');
+const logger = require('../config/logger');
+
+const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+const REQUEST_TIMEOUT_MS = 18000;
+
+function isGeminiConfigured() {
+  const key = env.GEMINI_API_KEY || process.env.GEMINI_API_KEY || '';
+  return typeof key === 'string' && key.trim().length >= 16;
+}
+
+function getApiKey() {
+  return String(env.GEMINI_API_KEY || process.env.GEMINI_API_KEY || '').trim();
+}
+
+function getModel() {
+  return String(env.GEMINI_MODEL || process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
+}
+
+function parseDataUrl(dataUrl) {
+  const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(
+    String(dataUrl || '').trim()
+  );
+  if (!match) return null;
+  const mimeType = match[1] === 'image/jpg' ? 'image/jpeg' : match[1];
+  return { mimeType, base64: match[2] };
+}
+
+function normalizeIndianMobile(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  let core = digits;
+  if (core.length === 12 && core.startsWith('91')) core = core.slice(2);
+  else if (core.length === 11 && core.startsWith('0')) core = core.slice(1);
+  if (!/^[6-9]\d{9}$/.test(core)) return null;
+  if (/^(\d)\1{9}$/.test(core)) return null;
+  return core;
+}
+
+function normalizePhoneArray(list) {
+  const out = [];
+  const seen = new Set();
+  for (const raw of Array.isArray(list) ? list : []) {
+    const clean = normalizeIndianMobile(raw);
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+      if (out.length >= 20) break;
+    }
+  }
+  return out;
+}
+
+function buildPrompt(side, expectedRollNumber) {
+  const rollHint = expectedRollNumber
+    ? `The student entered roll number "${expectedRollNumber}" (for cross-check only; accept any valid RGUKT ID card).`
+    : 'Accept any valid RGUKT ID card from Ongole (O), Nuzvid (N), RK Valley / Idupulapaya (R), Srikakulam (S), or Basar (B).';
+
+  if (side === 'front') {
+    return [
+      'You are verifying a photo uploaded as the FRONT side of a student RGUKT college ID card.',
+      'RGUKT = Rajiv Gandhi University of Knowledge Technologies (AP IIIT / TS IIIT), campuses: Ongole, Nuzvid, RK Valley (Idupulapaya), Srikakulam, Basar. Cards may be digital/printed OR filled in with pen/handwriting.',
+      rollHint,
+      'Reject if the image is: NOT an RGUKT ID card (e.g. SRM, VIT, JNTU, other colleges), an Aadhaar/PAN/Voter/Driving License, a selfie/blank/random object/receipt, or the BACK side of the ID card (address/blood group/parent phone only).',
+      'Respond ONLY with strict JSON matching:',
+      '{"isValid": boolean, "sideDetected": "front" | "back" | "other", "reason": string}',
+      'Keep reason empty string "" when isValid is true; otherwise give one short, clear sentence telling the user what to upload.',
+    ].join('\n');
+  }
+
+  if (side === 'back') {
+    return [
+      'You are verifying a photo uploaded as the BACK side of a student RGUKT college ID card AND reading the parent/father/mother/guardian mobile number with 100% precision.',
+      'RGUKT cards may be digital/printed OR filled in by hand with blue/black ballpoint pen.',
+      'First verify if this is genuinely the BACK side of an RGUKT student ID card (typically has address, blood group, DOB, father/parent name, emergency/parent phone, or RGUKT return instructions).',
+      'Reject if it is: the FRONT side (student photo/branch/identity header), a non-RGUKT college ID, an Aadhaar/PAN/Voter/License card, or a selfie/blank/random object/receipt.',
+      'Second, carefully read the PARENT / FATHER / MOTHER / GUARDIAN 10-digit Indian mobile number (starts with 6, 7, 8, or 9).',
+      'Look very closely at every single handwritten or printed digit (distinguish 0/6/8/9, 1/7, 3/8, 2/7, 4/9, 5/6). Do NOT read the student roll number, PIN code, DOB, or office/college landline.',
+      'If ALL 10 digits are clearly legible, return them in "parentPhone" (digits only, e.g. "9848012345").',
+      'If ANY single digit is smudged, obscured, cut off, or ambiguous, return "parentPhone": null rather than guessing!',
+      'Respond ONLY with strict JSON matching:',
+      '{"isValid": boolean, "sideDetected": "back" | "front" | "other", "parentPhone": string | null, "confidence": "high" | "medium" | "low", "reason": string}',
+      'Keep reason empty string "" when isValid is true; otherwise give one short, clear sentence.',
+    ].join('\n');
+  }
+
+  return [
+    'Read ALL unique 10-digit Indian mobile phone numbers (starting with 6, 7, 8, or 9) appearing anywhere on this college undertaking letter, whether printed or handwritten in pen.',
+    'Ignore dates, roll numbers, PIN codes, and Aadhaar numbers.',
+    'Only include numbers where all 10 digits are clearly legible — do NOT guess blurry digits.',
+    'Respond ONLY with strict JSON matching:',
+    '{"phones": string[]}',
+  ].join('\n');
+}
+
+function extractJsonObject(rawText) {
+  const text = String(rawText || '').trim();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    const start = text.indexOf('{');
+    const end = text.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      try {
+        return JSON.parse(text.slice(start, end + 1));
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+async function analyzeDocumentImage({ dataUrl, side, expectedRollNumber = '' }) {
+  if (!isGeminiConfigured()) {
+    return { configured: false, available: false };
+  }
+
+  const parsedImg = parseDataUrl(dataUrl);
+  if (!parsedImg) {
+    return { configured: true, available: false };
+  }
+
+  const model = getModel();
+  const apiKey = getApiKey();
+  const url = `${GEMINI_API_BASE}/${encodeURIComponent(model)}:generateContent`;
+
+  const body = {
+    contents: [
+      {
+        parts: [
+          { text: buildPrompt(side, expectedRollNumber) },
+          {
+            inline_data: {
+              mime_type: parsedImg.mimeType,
+              data: parsedImg.base64,
+            },
+          },
+        ],
+      },
+    ],
+    generationConfig: {
+      temperature: 0,
+      maxOutputTokens: 256,
+      responseMimeType: 'application/json',
+    },
+  };
+
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+
+    if (!res.ok) {
+      logger.warn('Gemini Vision API returned non-OK status', { status: res.status, side });
+      return { configured: true, available: false };
+    }
+
+    const payload = await res.json();
+    const candidateText =
+      payload?.candidates?.[0]?.content?.parts?.map((p) => p?.text || '').join('') || '';
+    const json = extractJsonObject(candidateText);
+    if (!json || typeof json !== 'object') {
+      logger.warn('Gemini Vision API returned unparseable JSON', { side });
+      return { configured: true, available: false };
+    }
+
+    if (side === 'undertaking') {
+      return {
+        configured: true,
+        available: true,
+        source: 'gemini',
+        isValid: true,
+        reason: '',
+        parentPhones: [],
+        undertakingPhones: normalizePhoneArray(json.phones),
+        needsManualPhone: false,
+      };
+    }
+
+    const isValid = Boolean(json.isValid);
+    const defaultRejectReason =
+      side === 'front'
+        ? json.sideDetected === 'back'
+          ? 'This looks like the ID card Back. Please upload the Front side.'
+          : 'Only RGUKT ID cards are accepted. Upload a clear RGUKT ID Front.'
+        : json.sideDetected === 'front'
+          ? 'This looks like the ID card Front. Please upload the Back side.'
+          : 'This is not a valid RGUKT ID card Back photo. Upload a clear RGUKT ID Back.';
+
+    if (!isValid) {
+      return {
+        configured: true,
+        available: true,
+        source: 'gemini',
+        isValid: false,
+        reason: String(json.reason || '').trim() || defaultRejectReason,
+        parentPhones: [],
+        undertakingPhones: [],
+        needsManualPhone: false,
+      };
+    }
+
+    if (side === 'front') {
+      return {
+        configured: true,
+        available: true,
+        source: 'gemini',
+        isValid: true,
+        reason: '',
+        parentPhones: [],
+        undertakingPhones: [],
+        needsManualPhone: false,
+      };
+    }
+
+    // Back side: accept phone only when Gemini returned a valid 10-digit mobile with high/medium confidence
+    const confidence = String(json.confidence || '').toLowerCase();
+    const normalizedParent =
+      confidence === 'low' ? null : normalizeIndianMobile(json.parentPhone);
+
+    return {
+      configured: true,
+      available: true,
+      source: 'gemini',
+      isValid: true,
+      reason: '',
+      parentPhones: normalizedParent ? [normalizedParent] : [],
+      undertakingPhones: [],
+      needsManualPhone: !normalizedParent,
+    };
+  } catch (err) {
+    logger.warn('Gemini Vision request failed; falling back to local OCR', {
+      side,
+      error: err?.message || 'Unknown error',
+    });
+    return { configured: true, available: false };
+  }
+}
+
+module.exports = {
+  isGeminiConfigured,
+  analyzeDocumentImage,
+  normalizeIndianMobile,
+  normalizePhoneArray,
+};

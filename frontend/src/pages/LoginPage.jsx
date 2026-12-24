@@ -27,11 +27,10 @@ import { api, extractApiError } from '../lib/api';
 import { compressIdCardImage, estimateDataUrlKB } from '../lib/imageUtils';
 import {
   areImagesLikelySame,
-  extractUndertakingPhones,
   formatPhoneDisplay,
   normalizePhoneList,
-  verifyAndScanIdCard,
 } from '../lib/phoneOcr';
+import { scanIdCardSmart, scanUndertakingSmart } from '../lib/documentScanner';
 import { CameraCaptureModal } from '../components/ui/CameraCaptureModal';
 import {
   ACADEMIC_YEAR_OPTIONS,
@@ -201,7 +200,7 @@ export function LoginPage() {
         setScanningDoc(field);
         try {
           const expectedRoll = registerForm.getValues('rollNumber')?.trim() || '';
-          const result = await verifyAndScanIdCard(file, field, expectedRoll);
+          const result = await scanIdCardSmart(file, dataUrl, field, expectedRoll);
 
           if (!result.isValid) {
             if (field === 'front') {
@@ -223,10 +222,7 @@ export function LoginPage() {
               registerForm.setValue('emergencyContact', result.parentPhones[0], { shouldValidate: true });
             } else {
               setIdBackPhones([]);
-              if (result.suggestedPhone && !registerForm.getValues('emergencyContact')?.trim()) {
-                registerForm.setValue('emergencyContact', result.suggestedPhone, { shouldValidate: true });
-              }
-              setDocNotice('ID Back verified. Check or enter Parent Phone above.');
+              setDocNotice('ID Back verified. Enter exact Parent Phone above.');
             }
           }
         } catch {
@@ -247,7 +243,7 @@ export function LoginPage() {
       setUndertakingLetter(dataUrl);
       setScanningDoc('undertaking');
       try {
-        const mobileNums = await extractUndertakingPhones(file);
+        const mobileNums = await scanUndertakingSmart(file, dataUrl);
         setUndertakingPhones(mobileNums);
         if (!registerForm.getValues('emergencyContact')?.trim() && mobileNums.length > 0) {
           registerForm.setValue('emergencyContact', mobileNums[0], { shouldValidate: true });

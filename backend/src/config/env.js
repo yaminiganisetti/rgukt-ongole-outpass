@@ -38,6 +38,8 @@ const envSchema = z.object({
   EMAIL_PROVIDER: z.enum(['console', 'smtp', 'resend']).default('console'),
   EMAIL_FROM: z.string().default('CampusPass <onboarding@resend.dev>'),
   RESEND_API_KEY: z.string().optional(),
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODEL: z.string().default('gemini-2.5-flash'),
   TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
 });
 

@@ -32,6 +32,12 @@ function createRateLimiters() {
       code: 'TOO_MANY_RESET_REQUESTS',
       message: 'Too many password reset requests. Please try again later.',
     }),
+    scanLimiter: createLimiter({
+      windowMs: 15 * 60 * 1000,
+      max: isTest ? 1000 : 30,
+      code: 'TOO_MANY_SCAN_REQUESTS',
+      message: 'Too many document scan requests. Please wait a few minutes and try again.',
+    }),
   };
 }
 
