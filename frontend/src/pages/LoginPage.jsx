@@ -242,14 +242,32 @@ export function LoginPage() {
         return;
       }
 
-      // Undertaking letter: extract ONLY parent/guardian numbers (never student phone)
-      setUndertakingLetter(dataUrl);
+      // Undertaking letter: verify it is a genuine undertaking letter and extract
+      // ONLY parent/guardian numbers (never student phone)
+      if (
+        (idCardFront && (await areImagesLikelySame(dataUrl, idCardFront))) ||
+        (idCardBack && (await areImagesLikelySame(dataUrl, idCardBack)))
+      ) {
+        setDocError('Undertaking letter cannot be the same photo as your ID card.');
+        return;
+      }
       setScanningDoc('undertaking');
       try {
-        const mobileNums = await scanUndertakingSmart(file, dataUrl);
-        setUndertakingPhones(mobileNums);
+        const result = await scanUndertakingSmart(file, dataUrl);
+        if (!result.isValid) {
+          setUndertakingLetter('');
+          setUndertakingPhones([]);
+          setDocError(
+            result.reason || 'Please upload a valid signed undertaking letter photo.'
+          );
+          return;
+        }
+        setUndertakingLetter(dataUrl);
+        setUndertakingPhones(result.phones || []);
       } catch {
-        // OCR failure on undertaking should not block account creation
+        setUndertakingLetter('');
+        setUndertakingPhones([]);
+        setDocError('Could not verify undertaking letter. Please upload a clearer photo.');
       } finally {
         setScanningDoc((prev) => (prev === 'undertaking' ? null : prev));
       }
@@ -863,9 +881,7 @@ export function LoginPage() {
                       const busyLabel =
                         compressingDoc === doc.key
                           ? 'Compressing...'
-                          : doc.key === 'undertaking'
-                            ? 'Scanning...'
-                            : 'Verifying...';
+                          : 'Verifying...';
                       return (
                         <div
                           key={doc.key}
@@ -954,7 +970,7 @@ export function LoginPage() {
                               ? 'Verifying ID card Front...'
                               : scanningDoc === 'back'
                                 ? 'Verifying ID Back & reading parent number...'
-                                : 'Reading parent numbers from Undertaking...'}
+                                : 'Verifying Undertaking & reading parent numbers...'}
                           </span>
                         </div>
                       )}

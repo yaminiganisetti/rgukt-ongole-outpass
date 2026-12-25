@@ -1,5 +1,5 @@
 import { api } from './api';
-import { extractUndertakingPhones, verifyAndScanIdCard } from './phoneOcr';
+import { verifyAndScanIdCard, verifyAndScanUndertaking } from './phoneOcr';
 
 const REMOTE_SCAN_TIMEOUT_MS = 30000;
 
@@ -47,9 +47,9 @@ export async function scanIdCardSmart(file, dataUrl, side, expectedRollNumber = 
 }
 
 /**
- * Extracts all unique 10-digit Indian mobile numbers from an undertaking letter.
- * Uses backend Gemini Vision first (accurate on handwritten pen letters)
- * and seamlessly falls back to local Tesseract OCR if unavailable.
+ * Verifies an uploaded undertaking letter photo and extracts ONLY parent/guardian
+ * 10-digit Indian mobile numbers (excluding student numbers).
+ * Uses backend Gemini Vision first and seamlessly falls back to local OCR.
  */
 export async function scanUndertakingSmart(file, dataUrl) {
   if (dataUrl) {
@@ -66,13 +66,22 @@ export async function scanUndertakingSmart(file, dataUrl) {
         }
       );
       const data = res?.data?.data;
-      if (data && data.available && Array.isArray(data.undertakingPhones)) {
-        return data.undertakingPhones;
+      if (data && data.available) {
+        return {
+          isValid: Boolean(data.isValid),
+          reason: data.reason || '',
+          phones: Array.isArray(data.undertakingPhones) ? data.undertakingPhones : [],
+          source: data.source || 'gemini',
+        };
       }
     } catch {
       // Fall back to local OCR
     }
   }
 
-  return extractUndertakingPhones(file);
+  const localResult = await verifyAndScanUndertaking(file);
+  return {
+    ...localResult,
+    source: 'local',
+  };
 }

@@ -1596,6 +1596,165 @@ export async function extractUndertakingPhones(source) {
   return rankAndDedupeCandidates(candidates, { parentOnly: false });
 }
 
+const UNDERTAKING_STRONG_KEYWORDS = [
+  /\bundertaking\b/i,
+  /\bundertake\b/i,
+  /\bdeclaration\b/i,
+  /\bdeclare\b/i,
+  /\bhereby\b/i,
+  /\babide\b/i,
+  /\brules\b/i,
+  /\bregulations\b/i,
+  /\bpermission\b/i,
+  /\bout\s*pass\b/i,
+  /\bwarden\b/i,
+  /\bconsent\b/i,
+  /\baffidavit\b/i,
+  /\bsignature\b/i,
+  /\bfath?fully\b|\bfaithfully\b/i,
+  /\bobedient\b/i,
+  /\bsincerely\b/i,
+  /\brespected\b/i,
+];
+
+const UNDERTAKING_CONTEXT_KEYWORDS = [
+  /\bhostel\b/i,
+  /\bleave\b/i,
+  /\bparent/i,
+  /\bfather/i,
+  /\bmother/i,
+  /\bguardian/i,
+  /\bstudent\b/i,
+  /\br\.?\s*g\.?\s*u\.?\s*[khx]?\s*[t7]\b/i,
+  /\bongole\b|\bnuzvid\b|\bsrikakulam\b|\bvalley\b|\bbasar\b/i,
+  /\bcampus\b/i,
+  /\bprincipal\b|\bdean\b|\bdirector\b/i,
+  /\bresponsible\b|\bresponsibility\b|\bliab/i,
+  /\bdate\b/i,
+  /\bsubmit\b/i,
+  /\bagree\b/i,
+  /\bsir\b|\bmadam\b/i,
+];
+
+/**
+ * Verifies whether extracted OCR text looks like a genuine college/hostel undertaking letter.
+ * Rejects blank images, selfies, govt IDs, receipts, random notes, and college ID cards.
+ */
+export function verifyUndertakingText(rawText) {
+  const text = normalizeTextForPhoneScan(rawText).trim();
+  const compactLen = text.replace(/\s+/g, '').length;
+
+  if (compactLen < 20) {
+    return {
+      isValid: false,
+      reason: 'No readable text found. Upload a clear photo of your signed undertaking letter.',
+    };
+  }
+
+  if (AADHAAR_DOC_REGEX.test(text) || OTHER_GOVT_ID_REGEX.test(text)) {
+    return {
+      isValid: false,
+      reason: 'Please upload your signed undertaking letter, not a government ID card.',
+    };
+  }
+
+  const strongCount = UNDERTAKING_STRONG_KEYWORDS.filter((re) => re.test(text)).length;
+  const contextCount = UNDERTAKING_CONTEXT_KEYWORDS.filter((re) => re.test(text)).length;
+
+  // Reject clear ID cards uploaded into the undertaking slot
+  const looksLikeIdCard =
+    /\bidentity\s*card\b|\bid\s*card\b/i.test(text) && strongCount === 0;
+  if (looksLikeIdCard) {
+    return {
+      isValid: false,
+      reason: 'This looks like an ID card. Please upload your signed undertaking letter.',
+    };
+  }
+
+  const isValid =
+    strongCount >= 2 ||
+    (strongCount >= 1 && contextCount >= 2) ||
+    (contextCount >= 4 && compactLen >= 80);
+
+  if (!isValid) {
+    return {
+      isValid: false,
+      reason: 'This does not look like an undertaking letter. Upload a clear signed undertaking letter.',
+    };
+  }
+
+  return { isValid: true, reason: '' };
+}
+
+/**
+ * Verifies an uploaded Undertaking Letter via OCR and extracts ONLY parent/guardian
+ * mobile numbers (excluding student numbers).
+ */
+export async function verifyAndScanUndertaking(source) {
+  if (!source) {
+    return { isValid: false, reason: 'No image selected.', phones: [] };
+  }
+
+  const { canvases, img } = await prepareOcrBundle(source);
+  const origSize = img ? { width: img.naturalWidth || img.width, height: img.naturalHeight || img.height } : null;
+  const worker = await getOcrWorker();
+  const texts = [];
+  const candidates = [];
+  const lineBoxes = [];
+
+  for (let i = 0; i < canvases.length; i += 1) {
+    const result = await worker.recognize(canvases[i]);
+    const text = result?.data?.text || '';
+    texts.push(text);
+    const extracted = extractLineCandidates(result?.data, i, {
+      canvasSize: { width: canvases[i].width, height: canvases[i].height },
+      origSize,
+      cropOffsetY: 0,
+    });
+    candidates.push(...extracted.candidates);
+    lineBoxes.push(...extracted.lineBoxes);
+  }
+
+  let check = verifyUndertakingText(texts.join('\n'));
+
+  // Pen-ink adaptive rescue pass for handwritten undertaking letters
+  if (img && (!check.isValid || candidates.length === 0)) {
+    try {
+      const inkCanvas = buildInkAdaptiveCanvas(img, 0);
+      const inkResult = await worker.recognize(inkCanvas);
+      const inkText = inkResult?.data?.text || '';
+      if (inkText) {
+        texts.push(inkText);
+        check = verifyUndertakingText(texts.join('\n'));
+        const extracted = extractLineCandidates(inkResult?.data, canvases.length, {
+          canvasSize: { width: inkCanvas.width, height: inkCanvas.height },
+          origSize,
+          cropOffsetY: 0,
+        });
+        candidates.push(...extracted.candidates);
+        lineBoxes.push(...extracted.lineBoxes);
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  if (!check.isValid) {
+    return { isValid: false, reason: check.reason, phones: [] };
+  }
+
+  if (img && lineBoxes.length > 0) {
+    const digitVerified = await verifyBoxesWithDigitWorker(img, lineBoxes, 10);
+    candidates.push(...digitVerified);
+  }
+
+  return {
+    isValid: true,
+    reason: '',
+    phones: rankAndDedupeCandidates(candidates, { parentOnly: false }),
+  };
+}
+
 // Backward-compatible alias used by StudentProfilePage
 export const extractPhonesFromImage = extractUndertakingPhones;
 

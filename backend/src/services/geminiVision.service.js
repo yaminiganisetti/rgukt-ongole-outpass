@@ -84,13 +84,17 @@ function buildPrompt(side, expectedRollNumber) {
   }
 
   return [
-    'Read ONLY the PARENT / FATHER / MOTHER / GUARDIAN / EMERGENCY CONTACT 10-digit Indian mobile phone numbers (starting with 6, 7, 8, or 9) on this college undertaking letter, whether printed or handwritten in pen.',
+    'You are verifying a photo uploaded as a signed COLLEGE / HOSTEL UNDERTAKING LETTER (e.g. RGUKT girls hostel/outpass undertaking letter, printed or handwritten).',
+    'First check if this image is genuinely an undertaking / declaration / permission / consent letter (usually a full letter or form mentioning undertaking, declaration, hostel, outpass, leave, rules, parent/guardian consent, warden, and/or signatures).',
+    'REJECT (set "isValid": false) if the image is: an ID card (front or back), Aadhaar/PAN/Voter/Driving License card, selfie/person/photo of an object/scenery, blank page, random notebook notes/textbook/assignment, screenshot/meme, or shopping receipt/bill.',
+    'Second, if AND ONLY IF "isValid" is true, read ONLY the PARENT / FATHER / MOTHER / GUARDIAN / EMERGENCY CONTACT 10-digit Indian mobile phone numbers (starting with 6, 7, 8, or 9) on the letter, whether printed or handwritten in pen.',
     'STRICTLY EXCLUDE and DO NOT return the STUDENT phone number (ignore any number labeled "Student", "Student Mobile", "Self", "Applicant", "Candidate", "My Mobile/Phone", "Ward", or written under the student signature/name).',
     'Also ignore college/office/warden/hostel phone numbers, dates, roll numbers, PIN codes, and Aadhaar numbers.',
-    'If a letter shows only the student phone number (no parent/guardian number), return {"phones": []}.',
+    'If a valid letter shows only the student phone number (no parent/guardian number), return {"isValid": true, "reason": "", "phones": []}.',
     'Only include numbers where all 10 digits are clearly legible — do NOT guess blurry digits.',
     'Respond ONLY with strict JSON matching:',
-    '{"phones": string[]}',
+    '{"isValid": boolean, "reason": string, "phones": string[]}',
+    'Keep reason empty string "" when isValid is true; otherwise give one short, clear sentence telling the student to upload a valid undertaking letter.',
   ].join('\n');
 }
 
@@ -330,6 +334,22 @@ async function analyzeDocumentImage({ dataUrl, side, expectedRollNumber = '' }) 
   lastWorkingModel = model;
 
   if (side === 'undertaking') {
+    const isValid = json.isValid !== false;
+    if (!isValid) {
+      return {
+        configured: true,
+        available: true,
+        source: 'gemini',
+        model,
+        isValid: false,
+        reason:
+          String(json.reason || '').trim() ||
+          'Please upload a valid signed undertaking letter photo.',
+        parentPhones: [],
+        undertakingPhones: [],
+        needsManualPhone: false,
+      };
+    }
     return {
       configured: true,
       available: true,

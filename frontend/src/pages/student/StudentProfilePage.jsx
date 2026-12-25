@@ -143,16 +143,32 @@ export function StudentProfilePage() {
         return;
       }
 
-      setNewUndertaking(dataUrl);
+      const checkFront = newFront || student?.idCardFrontUrl || '';
+      const checkBack = newBack || student?.idCardBackUrl || '';
+      if (
+        (checkFront && (await areImagesLikelySame(dataUrl, checkFront))) ||
+        (checkBack && (await areImagesLikelySame(dataUrl, checkBack)))
+      ) {
+        setError('Undertaking letter cannot be the same photo as your ID card.');
+        return;
+      }
+
       setScanningDoc('undertaking');
       try {
-        const found = await scanUndertakingSmart(file, dataUrl);
-        if (found.length > 0) {
+        const result = await scanUndertakingSmart(file, dataUrl);
+        if (!result.isValid) {
+          setError(
+            result.reason || 'Please upload a valid signed undertaking letter photo.'
+          );
+          return;
+        }
+        setNewUndertaking(dataUrl);
+        if (result.phones?.length > 0) {
           setPhonesTouched(true);
-          setUndPhones(found);
+          setUndPhones(result.phones);
         }
       } catch {
-        // Non-fatal
+        setError('Could not verify undertaking letter. Please upload a clearer photo.');
       } finally {
         setScanningDoc((prev) => (prev === 'undertaking' ? null : prev));
       }
