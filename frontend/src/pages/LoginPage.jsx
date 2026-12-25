@@ -215,15 +215,18 @@ export function LoginPage() {
 
           if (field === 'front') {
             setIdCardFront(dataUrl);
+          } else if (!result.parentPhones?.length) {
+            setIdCardBack('');
+            setIdBackPhones([]);
+            registerForm.setValue('emergencyContact', '', { shouldValidate: false });
+            setDocError(
+              'Could not read Parent Phone clearly from ID Back. Upload a clearer, close-up, well-lit photo.'
+            );
+            return;
           } else {
             setIdCardBack(dataUrl);
-            if (result.parentPhones?.length > 0) {
-              setIdBackPhones(result.parentPhones);
-              registerForm.setValue('emergencyContact', result.parentPhones[0], { shouldValidate: true });
-            } else {
-              setIdBackPhones([]);
-              setDocNotice('ID Back verified. Enter exact Parent Phone above.');
-            }
+            setIdBackPhones(result.parentPhones);
+            registerForm.setValue('emergencyContact', result.parentPhones[0], { shouldValidate: true });
           }
         } catch {
           if (field === 'front') {
@@ -291,6 +294,10 @@ export function LoginPage() {
     }
     if (await areImagesLikelySame(idCardFront, idCardBack)) {
       setDocError('ID Front and ID Back cannot be the same photo. Please upload both sides.');
+      return;
+    }
+    if (idBackPhones.length === 0) {
+      setDocError('Parent Phone must be auto-extracted from your ID Back. Upload a clearer Back photo.');
       return;
     }
     if (values.gender === 'FEMALE' && !undertakingLetter) {
@@ -772,9 +779,10 @@ export function LoginPage() {
                       <input
                         id="emergencyContact"
                         type="tel"
+                        readOnly
                         required
-                        placeholder="10-digit number"
-                        className="input-field pl-10 py-2"
+                        placeholder="Auto-filled from ID Back"
+                        className="input-field pl-10 py-2 bg-slate-50 text-slate-700 cursor-not-allowed"
                         {...registerForm.register('emergencyContact')}
                       />
                     </div>
@@ -834,6 +842,7 @@ export function LoginPage() {
                           setIdCardBack('');
                           setIdBackPhones([]);
                           setDocNotice('');
+                          registerForm.setValue('emergencyContact', '', { shouldValidate: false });
                         },
                       },
                       ...(selectedGender === 'FEMALE'

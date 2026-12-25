@@ -14,7 +14,7 @@ function getApiKey() {
 }
 
 function getModel() {
-  return String(env.GEMINI_MODEL || process.env.GEMINI_MODEL || 'gemini-flash-latest').trim();
+  return String(env.GEMINI_MODEL || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
 }
 
 function parseDataUrl(dataUrl) {
@@ -112,16 +112,16 @@ function extractJsonObject(rawText) {
 }
 
 let discoveredModelsCache = { list: [], expiresAt: 0 };
+let lastWorkingModel = null;
 
 function buildModelCandidates() {
   const configured = getModel();
   const list = [
+    lastWorkingModel,
     configured,
+    'gemini-3.5-flash-lite',
     'gemini-flash-latest',
     'gemini-3.8-flash',
-    'gemini-3.5-flash-lite',
-    'gemini-2.5-flash',
-    'gemini-2.0-flash',
   ];
   return [...new Set(list.filter(Boolean))];
 }
@@ -325,6 +325,7 @@ async function analyzeDocumentImage({ dataUrl, side, expectedRollNumber = '' }) 
   }
 
   const { json, model } = result;
+  lastWorkingModel = model;
 
   if (side === 'undertaking') {
     return {

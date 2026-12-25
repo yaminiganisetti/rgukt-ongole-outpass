@@ -1,7 +1,7 @@
 import { api } from './api';
 import { extractUndertakingPhones, verifyAndScanIdCard } from './phoneOcr';
 
-const REMOTE_SCAN_TIMEOUT_MS = 22000;
+const REMOTE_SCAN_TIMEOUT_MS = 30000;
 
 /**
  * Verifies an RGUKT ID card photo (Front or Back) and extracts the parent mobile number
