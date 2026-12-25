@@ -69,33 +69,89 @@ function buildPrompt(side, expectedRollNumber) {
 
   if (side === 'back') {
     return [
-      'You are verifying a photo uploaded as the BACK side of a student RGUKT college ID card AND reading the parent/father/mother/guardian mobile number with 100% precision.',
-      'RGUKT cards may be digital/printed OR filled in by hand with blue/black ballpoint pen.',
-      'First verify if this is genuinely the BACK side of an RGUKT student ID card (typically has address, blood group, DOB, father/parent name, emergency/parent phone, or RGUKT return instructions).',
+      'You are verifying a photo uploaded as the BACK side of a student RGUKT college ID card AND transcribing the parent/father/mother/guardian 10-digit Indian mobile number with 100% digit-by-digit accuracy.',
+      'You may be given TWO views of the SAME photo: (1) original high-resolution photo, and (2) a sharpened, contrast-enhanced version to help you read blurry, dim, shadowed, or ballpoint-pen handwritten digits.',
+      'First verify if this is genuinely the BACK side of an RGUKT student ID card (address, blood group, DOB, father/parent name, emergency/parent phone, or RGUKT return instructions).',
       'Reject if it is: the FRONT side (student photo/branch/identity header), a non-RGUKT college ID, an Aadhaar/PAN/Voter/License card, or a selfie/blank/random object/receipt.',
-      'Second, carefully read the PARENT / FATHER / MOTHER / GUARDIAN 10-digit Indian mobile number (starts with 6, 7, 8, or 9).',
-      'Look very closely at every single handwritten or printed digit (distinguish 0/6/8/9, 1/7, 3/8, 2/7, 4/9, 5/6). Do NOT read the student roll number, PIN code, DOB, or office/college landline.',
-      'If ALL 10 digits are clearly legible, return them in "parentPhone" (digits only, e.g. "9848012345").',
-      'If ANY single digit is smudged, obscured, cut off, or ambiguous, return "parentPhone": null rather than guessing!',
+      'Second, read the PARENT / FATHER / MOTHER / GUARDIAN 10-digit Indian mobile number (starts with 6, 7, 8, or 9). Do NOT read the student roll number, PIN code, DOB, or college/office landline.',
+      'Inspect every SINGLE digit from left to right VERY carefully — double-check commonly confused pairs: 0 vs 6 vs 8 vs 9, 1 vs 7, 2 vs 7, 3 vs 8, 4 vs 9, 5 vs 6.',
+      'Cross-check both images if two images are provided so no digit is wrong, swapped, dropped, or misplaced.',
+      'Write the exact 10 digits separated by single spaces in "digitsSpaced" (e.g. "9 8 4 8 0 1 2 3 4 5"), their count in "digitCount" (must be 10), and joined in "parentPhone" (e.g. "9848012345").',
+      'If the photo is blurry/dim but you can still carefully determine all 10 digits, set "confidence": "medium" and return them. ONLY return "parentPhone": null if one or more digits are genuinely completely unreadable or cut off.',
       'Respond ONLY with strict JSON matching:',
-      '{"isValid": boolean, "sideDetected": "back" | "front" | "other", "parentPhone": string | null, "confidence": "high" | "medium" | "low", "reason": string}',
+      '{"isValid": boolean, "sideDetected": "back" | "front" | "other", "digitsSpaced": string | null, "digitCount": number, "parentPhone": string | null, "confidence": "high" | "medium" | "low", "reason": string}',
       'Keep reason empty string "" when isValid is true; otherwise give one short, clear sentence.',
     ].join('\n');
   }
 
   return [
     'You are verifying a photo uploaded as a signed COLLEGE / HOSTEL UNDERTAKING LETTER (e.g. RGUKT girls hostel/outpass undertaking letter, printed or handwritten).',
+    'You may be given TWO views of the SAME photo: (1) original photo, and (2) a sharpened, contrast-enhanced version for blurry, dim, or handwritten pen text.',
     'First check if this image is genuinely an undertaking / declaration / permission / consent letter (usually a full letter or form mentioning undertaking, declaration, hostel, outpass, leave, rules, parent/guardian consent, warden, and/or signatures).',
     'REJECT (set "isValid": false) if the image is: an ID card (front or back), Aadhaar/PAN/Voter/Driving License card, selfie/person/photo of an object/scenery, blank page, random notebook notes/textbook/assignment, screenshot/meme, or shopping receipt/bill.',
     'Second, if AND ONLY IF "isValid" is true, read ONLY the PARENT / FATHER / MOTHER / GUARDIAN / EMERGENCY CONTACT 10-digit Indian mobile phone numbers (starting with 6, 7, 8, or 9) on the letter, whether printed or handwritten in pen.',
     'STRICTLY EXCLUDE and DO NOT return the STUDENT phone number (ignore any number labeled "Student", "Student Mobile", "Self", "Applicant", "Candidate", "My Mobile/Phone", "Ward", or written under the student signature/name).',
     'Also ignore college/office/warden/hostel phone numbers, dates, roll numbers, PIN codes, and Aadhaar numbers.',
+    'Inspect every single digit carefully (distinguish 0/6/8/9, 1/7, 2/7, 3/8, 4/9, 5/6) across both images so no digit is misplaced or wrong.',
     'If a valid letter shows only the student phone number (no parent/guardian number), return {"isValid": true, "reason": "", "phones": []}.',
-    'Only include numbers where all 10 digits are clearly legible — do NOT guess blurry digits.',
     'Respond ONLY with strict JSON matching:',
     '{"isValid": boolean, "reason": string, "phones": string[]}',
     'Keep reason empty string "" when isValid is true; otherwise give one short, clear sentence telling the student to upload a valid undertaking letter.',
   ].join('\n');
+}
+
+function buildDigitVerificationPrompt() {
+  return [
+    'Perform an INDEPENDENT second-pass digit-by-digit verification of the PARENT / FATHER / MOTHER / GUARDIAN 10-digit Indian mobile number on this RGUKT ID card back photo.',
+    'You may see the original photo and a sharpened, contrast-enhanced version of the same card.',
+    'Ignore the student ID/roll number, DOB, PIN code, and office landline.',
+    'Read position 1, position 2, position 3, position 4, position 5, position 6, position 7, position 8, position 9, position 10 individually from LEFT to RIGHT.',
+    'Pay extra attention to pen handwriting and blurry strokes: 0 vs 6 vs 8 vs 9, 1 vs 7, 2 vs 7, 3 vs 8, 4 vs 9, 5 vs 6.',
+    'Respond ONLY with strict JSON matching:',
+    '{"d1": string, "d2": string, "d3": string, "d4": string, "d5": string, "d6": string, "d7": string, "d8": string, "d9": string, "d10": string, "parentPhone": string | null, "confidence": "high" | "medium" | "low"}',
+    'If any position is genuinely impossible to read, set "parentPhone": null and "confidence": "low".',
+  ].join('\n');
+}
+
+/**
+ * Validates that a Gemini phone response is internally self-consistent
+ * (no dropped, extra, or transposed digits between spaced/positional fields and parentPhone).
+ */
+function extractConsistentBackPhone(json) {
+  if (!json || typeof json !== 'object') return null;
+  const conf = String(json.confidence || '').toLowerCase();
+  if (conf === 'low') return null;
+
+  const joined = normalizeIndianMobile(json.parentPhone);
+  if (!joined) return null;
+
+  // Check digit-by-digit spaced transcription when present
+  if (typeof json.digitsSpaced === 'string' && json.digitsSpaced.trim()) {
+    const spaced = normalizeIndianMobile(json.digitsSpaced);
+    if (!spaced || spaced !== joined) return null;
+  }
+
+  // Check explicit digitCount when present
+  if (json.digitCount !== undefined && json.digitCount !== null) {
+    const cnt = Number(json.digitCount);
+    if (Number.isFinite(cnt) && cnt !== 10) return null;
+  }
+
+  // Check positional d1..d10 verification fields when present
+  const hasPositional =
+    json.d1 !== undefined && json.d10 !== undefined;
+  if (hasPositional) {
+    const posStr = [
+      json.d1, json.d2, json.d3, json.d4, json.d5,
+      json.d6, json.d7, json.d8, json.d9, json.d10,
+    ]
+      .map((d) => String(d ?? '').replace(/\D/g, ''))
+      .join('');
+    const posPhone = normalizeIndianMobile(posStr);
+    if (!posPhone || posPhone !== joined) return null;
+  }
+
+  return joined;
 }
 
 function extractJsonObject(rawText) {
@@ -193,22 +249,19 @@ function buildGenerationConfig(model) {
   return config;
 }
 
-async function callGeminiModel({ model, apiKey, parsedImg, prompt, side }) {
+async function callGeminiModel({ model, apiKey, images, prompt, side }) {
   const url = `${GEMINI_API_BASE}/${encodeURIComponent(model)}:generateContent`;
-  const body = {
-    contents: [
-      {
-        parts: [
-          { text: prompt },
-          {
-            inlineData: {
-              mimeType: parsedImg.mimeType,
-              data: parsedImg.base64,
-            },
-          },
-        ],
+  const parts = [{ text: prompt }];
+  for (const img of images) {
+    parts.push({
+      inlineData: {
+        mimeType: img.mimeType,
+        data: img.base64,
       },
-    ],
+    });
+  }
+  const body = {
+    contents: [{ parts }],
     generationConfig: buildGenerationConfig(model),
   };
 
@@ -244,10 +297,10 @@ async function callGeminiModel({ model, apiKey, parsedImg, prompt, side }) {
   }
 
   const payload = await res.json().catch(() => null);
-  const parts = Array.isArray(payload?.candidates?.[0]?.content?.parts)
+  const responseParts = Array.isArray(payload?.candidates?.[0]?.content?.parts)
     ? payload.candidates[0].content.parts
     : [];
-  const candidateText = parts
+  const candidateText = responseParts
     .filter((p) => !p?.thought)
     .map((p) => p?.text || '')
     .join('')
@@ -267,7 +320,7 @@ async function callGeminiModel({ model, apiKey, parsedImg, prompt, side }) {
   return { ok: true, json, model };
 }
 
-async function analyzeDocumentImage({ dataUrl, side, expectedRollNumber = '' }) {
+async function analyzeDocumentImage({ dataUrl, enhancedDataUrl = '', side, expectedRollNumber = '' }) {
   if (!isGeminiConfigured()) {
     return { configured: false, available: false };
   }
@@ -276,6 +329,9 @@ async function analyzeDocumentImage({ dataUrl, side, expectedRollNumber = '' }) 
   if (!parsedImg) {
     return { configured: true, available: false, errorCode: 'INVALID_IMAGE' };
   }
+  const parsedEnhanced = enhancedDataUrl ? parseDataUrl(enhancedDataUrl) : null;
+  const images =
+    parsedEnhanced && side !== 'front' ? [parsedImg, parsedEnhanced] : [parsedImg];
 
   const apiKey = getApiKey();
   const prompt = buildPrompt(side, expectedRollNumber);
@@ -288,7 +344,7 @@ async function analyzeDocumentImage({ dataUrl, side, expectedRollNumber = '' }) 
 
   for (const model of initialModels) {
     tried.add(model);
-    const attempt = await callGeminiModel({ model, apiKey, parsedImg, prompt, side });
+    const attempt = await callGeminiModel({ model, apiKey, images, prompt, side });
     if (attempt.ok) {
       result = attempt;
       break;
@@ -310,7 +366,7 @@ async function analyzeDocumentImage({ dataUrl, side, expectedRollNumber = '' }) 
     for (const model of discovered) {
       if (tried.has(model)) continue;
       tried.add(model);
-      const attempt = await callGeminiModel({ model, apiKey, parsedImg, prompt, side });
+      const attempt = await callGeminiModel({ model, apiKey, images, prompt, side });
       if (attempt.ok) {
         result = attempt;
         break;
@@ -401,10 +457,54 @@ async function analyzeDocumentImage({ dataUrl, side, expectedRollNumber = '' }) 
     };
   }
 
-  // Back side: accept phone only when Gemini returned a valid 10-digit mobile with high/medium confidence
-  const confidence = String(json.confidence || '').toLowerCase();
-  const normalizedParent =
-    confidence === 'low' ? null : normalizeIndianMobile(json.parentPhone);
+  // Back side: multi-pass exact digit consensus so NO digit is wrong or misplaced.
+  // Pass 1 already read original + sharpened image with spaced transcription.
+  // Pass 2 performs an independent positional (d1..d10) re-read; if Pass 1 & 2 disagree
+  // (or one missed an unclear photo), Pass 3 breaks the tie — accepting ONLY on >= 2 exact matches.
+  const pass1Phone = extractConsistentBackPhone(json);
+  const pass1Conf = String(json.confidence || '').toLowerCase();
+
+  const votes = [];
+  if (pass1Phone) votes.push(pass1Phone);
+
+  const verifyPrompt = buildDigitVerificationPrompt();
+  const verifyImages = parsedEnhanced ? [parsedEnhanced, parsedImg] : [parsedImg];
+  const pass2 = await callGeminiModel({
+    model,
+    apiKey,
+    images: verifyImages,
+    prompt: verifyPrompt,
+    side: 'back-verify',
+  });
+  const pass2Phone = pass2.ok ? extractConsistentBackPhone(pass2.json) : null;
+  if (pass2Phone) votes.push(pass2Phone);
+
+  let verifiedPhone = null;
+  if (pass1Phone && pass2Phone && pass1Phone === pass2Phone) {
+    // Immediate 2/2 exact match across both original and enhanced views!
+    verifiedPhone = pass1Phone;
+  } else if (pass1Phone || pass2Phone) {
+    // Disagreement or single-pass unclear rescue -> run a 3rd tie-breaker pass
+    const pass3 = await callGeminiModel({
+      model,
+      apiKey,
+      images: [parsedImg, ...(parsedEnhanced ? [parsedEnhanced] : [])],
+      prompt: verifyPrompt,
+      side: 'back-tiebreak',
+    });
+    const pass3Phone = pass3.ok ? extractConsistentBackPhone(pass3.json) : null;
+    if (pass3Phone) votes.push(pass3Phone);
+
+    const counts = new Map();
+    for (const num of votes) counts.set(num, (counts.get(num) || 0) + 1);
+    const winner = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (winner && winner[1] >= 2) {
+      verifiedPhone = winner[0];
+    } else if (!pass2.ok && !pass3.ok && pass1Phone && pass1Conf === 'high') {
+      // Only fallback to single high-confidence read if verification API itself errored
+      verifiedPhone = pass1Phone;
+    }
+  }
 
   return {
     configured: true,
@@ -413,15 +513,17 @@ async function analyzeDocumentImage({ dataUrl, side, expectedRollNumber = '' }) 
     model,
     isValid: true,
     reason: '',
-    parentPhones: normalizedParent ? [normalizedParent] : [],
+    parentPhones: verifiedPhone ? [verifiedPhone] : [],
     undertakingPhones: [],
-    needsManualPhone: !normalizedParent,
+    needsManualPhone: !verifiedPhone,
+    verifiedPasses: verifiedPhone ? votes.filter((v) => v === verifiedPhone).length : 0,
   };
 }
 
 module.exports = {
   isGeminiConfigured,
   analyzeDocumentImage,
+  extractConsistentBackPhone,
   normalizeIndianMobile,
   normalizePhoneArray,
 };

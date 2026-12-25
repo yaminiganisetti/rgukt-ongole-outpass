@@ -32,6 +32,7 @@ function createAuthController(authService) {
       try {
         const result = await analyzeDocumentImage({
           dataUrl: req.body.imageDataUrl,
+          enhancedDataUrl: req.body.enhancedImageDataUrl || '',
           side: req.body.side,
           expectedRollNumber: req.body.expectedRollNumber || '',
         });

@@ -100,8 +100,16 @@ const registerStaffSchema = z.object({
   password: passwordPolicy,
 });
 
+const MAX_SCAN_DATA_URL_LENGTH = 2_400_000;
+const scanImageSchema = z
+  .string()
+  .trim()
+  .max(MAX_SCAN_DATA_URL_LENGTH, 'Scan image is too large')
+  .regex(/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/, 'Upload a valid JPG, PNG, or WebP image');
+
 const scanDocumentSchema = z.object({
-  imageDataUrl: documentImageSchema,
+  imageDataUrl: scanImageSchema,
+  enhancedImageDataUrl: scanImageSchema.optional().or(z.literal('')),
   side: z.enum(['front', 'back', 'undertaking']),
   expectedRollNumber: z.string().trim().max(40).optional().or(z.literal('')),
 });

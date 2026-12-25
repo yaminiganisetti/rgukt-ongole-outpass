@@ -1,20 +1,27 @@
 import { api } from './api';
+import { prepareHighResScanImages } from './imageUtils';
 import { verifyAndScanIdCard, verifyAndScanUndertaking } from './phoneOcr';
 
-const REMOTE_SCAN_TIMEOUT_MS = 30000;
+const REMOTE_SCAN_TIMEOUT_MS = 38000;
 
 /**
  * Verifies an RGUKT ID card photo (Front or Back) and extracts the parent mobile number
- * on the Back side. Uses backend Gemini Vision first (accurate on pen/handwritten cards)
- * and seamlessly falls back to local Tesseract OCR if unconfigured or unavailable.
+ * on the Back side. Sends high-resolution original + sharpened/contrast-enhanced images
+ * to backend Gemini Vision (multi-pass digit consensus) and falls back to local OCR.
  */
 export async function scanIdCardSmart(file, dataUrl, side, expectedRollNumber = '') {
-  if (dataUrl) {
+  if (dataUrl || file) {
     try {
+      const scanImgs =
+        side === 'back'
+          ? await prepareHighResScanImages(file, dataUrl)
+          : { originalDataUrl: dataUrl, enhancedDataUrl: '' };
+
       const res = await api.post(
         '/auth/scan-document',
         {
-          imageDataUrl: dataUrl,
+          imageDataUrl: scanImgs.originalDataUrl || dataUrl,
+          ...(scanImgs.enhancedDataUrl ? { enhancedImageDataUrl: scanImgs.enhancedDataUrl } : {}),
           side,
           expectedRollNumber: expectedRollNumber || '',
         },
@@ -49,15 +56,17 @@ export async function scanIdCardSmart(file, dataUrl, side, expectedRollNumber = 
 /**
  * Verifies an uploaded undertaking letter photo and extracts ONLY parent/guardian
  * 10-digit Indian mobile numbers (excluding student numbers).
- * Uses backend Gemini Vision first and seamlessly falls back to local OCR.
+ * Sends high-resolution original + sharpened/contrast-enhanced images to Gemini Vision.
  */
 export async function scanUndertakingSmart(file, dataUrl) {
-  if (dataUrl) {
+  if (dataUrl || file) {
     try {
+      const scanImgs = await prepareHighResScanImages(file, dataUrl);
       const res = await api.post(
         '/auth/scan-document',
         {
-          imageDataUrl: dataUrl,
+          imageDataUrl: scanImgs.originalDataUrl || dataUrl,
+          ...(scanImgs.enhancedDataUrl ? { enhancedImageDataUrl: scanImgs.enhancedDataUrl } : {}),
           side: 'undertaking',
         },
         {
