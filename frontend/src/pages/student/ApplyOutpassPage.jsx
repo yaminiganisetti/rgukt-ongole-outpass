@@ -145,7 +145,7 @@ export function ApplyOutpassPage() {
                   <dt className="text-xs text-surface-muted">Hostel & Room</dt>
                   <dd className="font-medium text-slate-900">
                     {student.hostelBlock
-                      ? `${student.hostelBlock.code} · Room ${student.hostelRoom?.roomNumber || '—'}`
+                      ? `${student.hostelBlock.code} · Room ${student.hostelRoom?.roomNumber || '-'}`
                       : 'Unassigned'}
                   </dd>
                 </div>

@@ -1,7 +1,7 @@
 {
-  "name": "RGUKT Ongole — CampusPass Outpass Management",
+  "name": "RGUKT Ongole - CampusPass Outpass Management",
   "short_name": "CampusPass",
-  "description": "Smart Digital Outpass & Hostel Movement Management System — RGUKT Ongole",
+  "description": "Smart Digital Outpass & Hostel Movement Management System - RGUKT Ongole",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#FAF8F8",

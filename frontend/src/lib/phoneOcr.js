@@ -1466,7 +1466,7 @@ function rotateGray16(src, turns) {
 
 /**
  * Perceptual comparison to block uploading the exact same photo as both
- * ID Front and ID Back — including re-snaps with different lighting or rotation (90/180/270 deg).
+ * ID Front and ID Back - including re-snaps with different lighting or rotation (90/180/270 deg).
  */
 export async function areImagesLikelySame(dataUrlA, dataUrlB) {
   if (!dataUrlA || !dataUrlB) return false;

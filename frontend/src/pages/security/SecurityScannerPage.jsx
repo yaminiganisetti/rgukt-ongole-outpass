@@ -226,7 +226,7 @@ export function SecurityScannerPage() {
     } catch (err) {
       if (err?.message === 'Network Error' || !err?.response) {
         setOfflineError(true);
-        setErrorMsg('Network failure during scan. Do NOT assume pass was processed — verify connectivity and retry.');
+        setErrorMsg('Network failure during scan. Do NOT assume pass was processed - verify connectivity and retry.');
       } else {
         setErrorMsg(extractApiError(err, `Failed to record ${movementType}.`));
       }
@@ -252,7 +252,7 @@ export function SecurityScannerPage() {
         <Alert tone="error" className="mb-5">
           <div className="flex items-center gap-2">
             <WifiOff className="h-4 w-4 shrink-0" />
-            <span className="font-medium">Offline — passes cannot be verified without internet.</span>
+            <span className="font-medium">Offline - passes cannot be verified without internet.</span>
           </div>
         </Alert>
       )}
@@ -380,7 +380,7 @@ export function SecurityScannerPage() {
                   </div>
                   <p className="text-sm font-medium text-brand-800">{verified.student.rollNumber}</p>
                   <p className="text-xs text-surface-muted mt-0.5">
-                    {verified.student.hostelBlock || '—'} · Room {verified.student.roomNumber || '—'}
+                    {verified.student.hostelBlock || '-'} · Room {verified.student.roomNumber || '-'}
                   </p>
                 </div>
               </div>

@@ -81,7 +81,7 @@ export function DigitalPassQrCard({ outpassId }) {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* OUT QR — Exit Gate */}
+        {/* OUT QR - Exit Gate */}
         <div
           className={`rounded-xl border p-4 flex flex-col items-center text-center gap-3 ${
             data.outUsed ? 'border-slate-200 bg-slate-50 opacity-75' : 'border-brand-200 bg-brand-50/40'
@@ -131,7 +131,7 @@ export function DigitalPassQrCard({ outpassId }) {
           )}
         </div>
 
-        {/* IN QR — Return Gate */}
+        {/* IN QR - Return Gate */}
         <div
           className={`rounded-xl border p-4 flex flex-col items-center text-center gap-3 ${
             data.inUsed

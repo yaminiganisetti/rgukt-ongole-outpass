@@ -185,7 +185,7 @@ export function AdminStaffPage() {
                             {log.isOnDuty ? 'ON DUTY' : 'OFF DUTY'}
                           </Badge>
                         </td>
-                        <td className="py-2 pr-4 text-slate-700">{log.note || '—'}</td>
+                        <td className="py-2 pr-4 text-slate-700">{log.note || '-'}</td>
                         <td className="py-2 text-surface-muted whitespace-nowrap">
                           {formatDateTimeIST(log.createdAt)}
                         </td>
@@ -207,7 +207,7 @@ export function AdminStaffPage() {
         <form onSubmit={assignStaff} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <select required className="input-field" value={form.staffId} onChange={(e) => setForm({ ...form, staffId: e.target.value })}>
             <option value="">Select staff member...</option>
-            {staff.map((s) => <option key={s.id} value={s.id}>{s.employeeCode} — {s.user?.fullName} ({s.user?.role})</option>)}
+            {staff.map((s) => <option key={s.id} value={s.id}>{s.employeeCode} - {s.user?.fullName} ({s.user?.role})</option>)}
           </select>
           <select className="input-field" value={form.targetType} onChange={(e) => setForm({ ...form, targetType: e.target.value, targetId: '' })}>
             <option value="hostel">Assign Hostel Block (Warden)</option>
@@ -216,7 +216,7 @@ export function AdminStaffPage() {
           <select required className="input-field" value={form.targetId} onChange={(e) => setForm({ ...form, targetId: e.target.value })}>
             <option value="">Select {form.targetType === 'hostel' ? 'hostel' : 'gate'}...</option>
             {(form.targetType === 'hostel' ? hostels : gates).map((t) => (
-              <option key={t.id} value={t.id}>{t.code} — {t.name}</option>
+              <option key={t.id} value={t.id}>{t.code} - {t.name}</option>
             ))}
           </select>
           <button type="submit" className="btn-primary py-2">Assign</button>

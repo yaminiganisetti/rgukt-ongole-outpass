@@ -46,7 +46,7 @@ const TONE_CLASSES = {
 
 export function Badge({ tone = 'neutral', children, className = '' }) {
   return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${TONE_CLASSES[tone] || TONE_CLASSES.neutral} ${className}`}>
+    <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${TONE_CLASSES[tone] || TONE_CLASSES.neutral} ${className}`}>
       {children}
     </span>
   );
@@ -85,7 +85,7 @@ export function StatCard({ label, value, icon: Icon, hint, tone = 'default' }) {
     <div className="card-panel p-5 flex items-start justify-between gap-4 hover:border-brand-200 transition-colors">
       <div className="min-w-0">
         <p className="text-xs font-semibold uppercase tracking-wide text-surface-muted">{label}</p>
-        <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">{value ?? '—'}</p>
+        <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">{value ?? '-'}</p>
         {hint && <p className="mt-1 text-xs text-surface-muted">{hint}</p>}
       </div>
       {Icon && (

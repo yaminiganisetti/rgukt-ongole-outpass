@@ -113,7 +113,7 @@ export function AdminHostelsPage() {
               >
                 <select required className="input-field sm:col-span-2" value={roomForm.hostelBlockId} onChange={(e) => setRoomForm({ ...roomForm, hostelBlockId: e.target.value })}>
                   <option value="">Select hostel block...</option>
-                  {hostels.map((h) => <option key={h.id} value={h.id}>{h.code} — {h.name}</option>)}
+                  {hostels.map((h) => <option key={h.id} value={h.id}>{h.code} - {h.name}</option>)}
                 </select>
                 <input required className="input-field" placeholder="Room No (e.g. 305)" value={roomForm.roomNumber} onChange={(e) => setRoomForm({ ...roomForm, roomNumber: e.target.value })} />
                 <input required type="number" min={1} max={20} className="input-field" placeholder="Capacity" value={roomForm.capacity} onChange={(e) => setRoomForm({ ...roomForm, capacity: e.target.value })} />
@@ -129,7 +129,7 @@ export function AdminHostelsPage() {
               {hostels.map((h) => (
                 <div key={h.id} className="rounded-lg border border-surface-border p-4 space-y-2">
                   <div className="flex items-center justify-between">
-                    <p className="font-semibold text-slate-900">{h.code} — {h.name}</p>
+                    <p className="font-semibold text-slate-900">{h.code} - {h.name}</p>
                     <Badge tone="success">Curfew {h.curfewTime}</Badge>
                   </div>
                   <p className="text-xs text-surface-muted">
@@ -174,7 +174,7 @@ export function AdminHostelsPage() {
               <ul className="divide-y divide-surface-border text-sm">
                 {gates.map((g) => (
                   <li key={g.id} className="py-2.5 flex justify-between">
-                    <span className="font-medium text-slate-900">{g.code} — {g.name}</span>
+                    <span className="font-medium text-slate-900">{g.code} - {g.name}</span>
                     <Badge tone={g.isActive ? 'success' : 'neutral'}>{g.isActive ? 'Active' : 'Inactive'}</Badge>
                   </li>
                 ))}
@@ -202,7 +202,7 @@ export function AdminHostelsPage() {
               <ul className="divide-y divide-surface-border text-sm">
                 {departments.map((d) => (
                   <li key={d.id} className="py-2.5 flex justify-between">
-                    <span className="font-medium text-slate-900">{d.code} — {d.name}</span>
+                    <span className="font-medium text-slate-900">{d.code} - {d.name}</span>
                     <Badge tone="neutral">Active</Badge>
                   </li>
                 ))}

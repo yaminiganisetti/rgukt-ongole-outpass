@@ -959,7 +959,7 @@ export function LoginPage() {
                     })}
                   </div>
 
-                  {/* Extracted Phone Numbers (Read-only — ID Back parent number + Undertaking mobile numbers) */}
+                  {/* Extracted Phone Numbers (Read-only - ID Back parent number + Undertaking mobile numbers) */}
                   {(scanningDoc || idBackPhones.length > 0 || undertakingPhones.length > 0) && (
                     <div className="pt-2 border-t border-surface-border space-y-2">
                       {scanningDoc && (
@@ -1197,6 +1197,16 @@ export function LoginPage() {
                 )}
               </div>
             )}
+          </div>
+
+          <div className="mt-4 flex items-center justify-center gap-4 text-[11px] text-surface-muted">
+            <Link to="/privacy" className="hover:text-brand-700 hover:underline">
+              Privacy Policy
+            </Link>
+            <span aria-hidden="true">|</span>
+            <Link to="/terms" className="hover:text-brand-700 hover:underline">
+              Terms and Conditions
+            </Link>
           </div>
         </div>
       </div>

@@ -165,7 +165,7 @@ export function AdminDashboardPage() {
                             {log.actorRole ? (
                               <Badge tone="neutral">{formatRoleLabel(log.actorRole)}</Badge>
                             ) : (
-                              '—'
+                              '-'
                             )}
                           </td>
                           <td className="py-3 text-surface-muted whitespace-nowrap">

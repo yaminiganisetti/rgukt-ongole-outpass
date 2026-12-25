@@ -105,14 +105,14 @@ export function StudentDashboardPage() {
                   <dt className="text-surface-muted">Hostel</dt>
                   <dd className="font-medium text-slate-900">
                     {student.hostelBlock
-                      ? `${student.hostelBlock.code} · Room ${student.hostelRoom?.roomNumber || '—'}`
+                      ? `${student.hostelBlock.code} · Room ${student.hostelRoom?.roomNumber || '-'}`
                       : 'Unassigned'}
                   </dd>
                 </div>
                 <div className="flex justify-between gap-2">
                   <dt className="text-surface-muted">Curfew</dt>
                   <dd className="font-medium text-slate-900">
-                    {student.hostelBlock?.curfewTime || '—'} IST
+                    {student.hostelBlock?.curfewTime || '-'} IST
                   </dd>
                 </div>
                 <div className="flex justify-between gap-2">

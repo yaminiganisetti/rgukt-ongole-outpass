@@ -117,9 +117,9 @@ export function SecurityMovementsPage() {
                         )}
                       </td>
                       <td className="py-3 pr-4 text-slate-700 whitespace-nowrap">
-                        {m.request?.requestCode || '—'}
+                        {m.request?.requestCode || '-'}
                       </td>
-                      <td className="py-3 pr-4 text-slate-700 whitespace-nowrap">{m.gate?.code || '—'}</td>
+                      <td className="py-3 pr-4 text-slate-700 whitespace-nowrap">{m.gate?.code || '-'}</td>
                       <td className="py-3 pr-4 font-semibold text-slate-900">{m.movementType}</td>
                       <td className="py-3 pr-4 whitespace-nowrap">
                         <Badge tone={m.isSuccess ? 'success' : 'danger'}>
@@ -127,7 +127,7 @@ export function SecurityMovementsPage() {
                         </Badge>
                       </td>
                       <td className="py-3 text-xs text-surface-muted whitespace-nowrap">
-                        {m.scannedBy?.user?.fullName || '—'}
+                        {m.scannedBy?.user?.fullName || '-'}
                       </td>
                     </tr>
                   ))}

@@ -130,7 +130,7 @@ export function WardenDutyCard({ onStatusChange }) {
         const updated = res.data?.data || null;
         setDuty(updated);
         setNote('');
-        setFeedback(autoNote ? 'Shift ended — marked OFF DUTY automatically.' : 'Marked OFF DUTY');
+        setFeedback(autoNote ? 'Shift ended - marked OFF DUTY automatically.' : 'Marked OFF DUTY');
         if (typeof onStatusChange === 'function') onStatusChange(updated);
       } catch (err) {
         setError(extractApiError(err, 'Unable to update duty status.'));
@@ -274,7 +274,7 @@ export function WardenDutyCard({ onStatusChange }) {
             {duty.unassignedWaitingCount > 0 && (
               <Link
                 to="/warden/pending"
-                className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
               >
                 <AlertTriangle className="h-3.5 w-3.5" />
                 {duty.unassignedWaitingCount} unassigned
@@ -352,7 +352,7 @@ export function WardenDutyCard({ onStatusChange }) {
                           {log.isOnDuty ? 'ON DUTY' : 'OFF DUTY'}
                         </Badge>
                       </td>
-                      <td className="py-2 pr-4 text-slate-700">{log.note || '—'}</td>
+                      <td className="py-2 pr-4 text-slate-700">{log.note || '-'}</td>
                       <td className="py-2 text-surface-muted whitespace-nowrap">
                         {formatDateTimeIST(log.createdAt)}
                       </td>

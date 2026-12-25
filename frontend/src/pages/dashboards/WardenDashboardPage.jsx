@@ -151,7 +151,7 @@ export function WardenDashboardPage() {
                             <span className="text-xs text-surface-muted ml-1.5">{req.student.rollNumber}</span>
                           </td>
                           <td className="py-3 pr-4 text-slate-700 whitespace-nowrap">
-                            {req.hostelBlock?.code || '—'}
+                            {req.hostelBlock?.code || '-'}
                           </td>
                           <td className="py-3 pr-4 text-slate-700 whitespace-nowrap">
                             {formatCategoryLabel(req.category)}

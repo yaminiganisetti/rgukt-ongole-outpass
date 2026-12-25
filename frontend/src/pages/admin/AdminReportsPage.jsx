@@ -79,7 +79,7 @@ export function AdminReportsPage() {
                 <tbody className="divide-y divide-surface-border">
                   {(occupancy?.blocks || []).map((b) => (
                     <tr key={b.hostelBlockId}>
-                      <td className="py-3 pr-4 font-medium text-slate-900">{b.code} — {b.name}</td>
+                      <td className="py-3 pr-4 font-medium text-slate-900">{b.code} - {b.name}</td>
                       <td className="py-3 pr-4 tabular-nums">{b.totalStudents}</td>
                       <td className="py-3 pr-4 tabular-nums text-brand-800 font-semibold">{b.insideCount}</td>
                       <td className="py-3 pr-4 tabular-nums text-amber-800 font-semibold">{b.outsideCount}</td>

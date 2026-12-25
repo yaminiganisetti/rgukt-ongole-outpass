@@ -66,7 +66,7 @@ export function WardenRequestDetailPage() {
       decision === 'APPROVED' && parentCallConfirmed && !trimmed
         ? 'Parent contacted by phone and confirmed outpass permission'
         : decision === 'APPROVED' && parentCallConfirmed
-        ? `Parent confirmed by phone — ${trimmed}`
+        ? `Parent confirmed by phone - ${trimmed}`
         : trimmed;
 
     setSubmitting(`${decision}-${isEmergencyOverride ? 'ov' : 'norm'}`);
@@ -240,10 +240,10 @@ export function WardenRequestDetailPage() {
                 <div>
                   <dt className="text-xs text-surface-muted">Hostel</dt>
                   <dd className="font-medium text-slate-900 mt-0.5">
-                    {data.student?.hostelBlock?.code || '—'} · Room {data.student?.hostelRoom?.roomNumber || '—'}
+                    {data.student?.hostelBlock?.code || '-'} · Room {data.student?.hostelRoom?.roomNumber || '-'}
                   </dd>
                   <dd className="text-xs text-surface-muted">
-                    Curfew {data.student?.hostelBlock?.curfewTime || '—'}
+                    Curfew {data.student?.hostelBlock?.curfewTime || '-'}
                   </dd>
                 </div>
                 <div>

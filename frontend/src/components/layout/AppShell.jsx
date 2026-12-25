@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   Shield,
@@ -237,6 +237,18 @@ export function AppShell({ title, subtitle, actions, children }) {
         <main className="flex-1 px-4 sm:px-6 py-6 pb-24 lg:pb-8 max-w-7xl w-full mx-auto">
           {children}
         </main>
+
+        <footer className="hidden lg:flex items-center justify-between px-6 py-3 border-t border-surface-border bg-white text-[11px] text-surface-muted">
+          <span>RGUKT Ongole - CampusPass</span>
+          <div className="flex items-center gap-4">
+            <Link to="/privacy" className="hover:text-brand-700 hover:underline">
+              Privacy Policy
+            </Link>
+            <Link to="/terms" className="hover:text-brand-700 hover:underline">
+              Terms and Conditions
+            </Link>
+          </div>
+        </footer>
 
         <nav
           aria-label="Mobile navigation"

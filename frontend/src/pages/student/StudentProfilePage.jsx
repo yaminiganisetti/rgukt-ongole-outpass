@@ -266,7 +266,7 @@ export function StudentProfilePage() {
               </div>
               <div>
                 <dt className="text-xs text-surface-muted">Room</dt>
-                <dd className="font-medium text-slate-900">{student.hostelRoom?.roomNumber || '—'}</dd>
+                <dd className="font-medium text-slate-900">{student.hostelRoom?.roomNumber || '-'}</dd>
               </div>
               {student.gender && (
                 <div>

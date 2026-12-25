@@ -111,7 +111,7 @@ export function SecurityDashboardPage() {
                           )}
                         </td>
                         <td className="py-3 pr-4 text-slate-700 whitespace-nowrap">
-                          {m.gate?.code || '—'}
+                          {m.gate?.code || '-'}
                         </td>
                         <td className="py-3 pr-4 font-medium text-slate-900">{m.movementType}</td>
                         <td className="py-3 whitespace-nowrap">

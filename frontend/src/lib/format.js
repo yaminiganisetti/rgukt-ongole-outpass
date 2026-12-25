@@ -1,9 +1,9 @@
 const APP_TIMEZONE = import.meta.env.VITE_APP_TIMEZONE || 'Asia/Kolkata';
 
 export function formatDateTimeIST(value) {
-  if (!value) return '—';
+  if (!value) return '-';
   const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '—';
+  if (Number.isNaN(d.getTime())) return '-';
   return new Intl.DateTimeFormat('en-IN', {
     timeZone: APP_TIMEZONE,
     day: '2-digit',
@@ -16,9 +16,9 @@ export function formatDateTimeIST(value) {
 }
 
 export function formatDateIST(value) {
-  if (!value) return '—';
+  if (!value) return '-';
   const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '—';
+  if (Number.isNaN(d.getTime())) return '-';
   return new Intl.DateTimeFormat('en-IN', {
     timeZone: APP_TIMEZONE,
     day: '2-digit',

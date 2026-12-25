@@ -133,7 +133,7 @@ export function WardenRequestsPage({ scope = 'pending' }) {
                           <p className="text-xs text-surface-muted">{item.student?.rollNumber}</p>
                         </td>
                         <td className="py-3 pr-4 text-slate-700 whitespace-nowrap">
-                          {item.hostelBlock?.code || '—'} · R{item.student?.hostelRoom?.roomNumber || '—'}
+                          {item.hostelBlock?.code || '-'} · R{item.student?.hostelRoom?.roomNumber || '-'}
                         </td>
                         <td className="py-3 pr-4 text-slate-700 whitespace-nowrap">
                           {formatCategoryLabel(item.category)}
