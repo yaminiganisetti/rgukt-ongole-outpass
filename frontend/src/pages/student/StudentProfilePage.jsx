@@ -39,7 +39,6 @@ export function StudentProfilePage() {
     register,
     handleSubmit,
     reset,
-    getValues,
     setValue,
     formState: { errors, isSubmitting },
   } = useForm({
@@ -151,9 +150,6 @@ export function StudentProfilePage() {
         if (found.length > 0) {
           setPhonesTouched(true);
           setUndPhones(found);
-          if (!getValues('emergencyContact')?.trim()) {
-            setValue('emergencyContact', found[0], { shouldValidate: true });
-          }
         }
       } catch {
         // Non-fatal

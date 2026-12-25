@@ -242,15 +242,12 @@ export function LoginPage() {
         return;
       }
 
-      // Undertaking letter: accept image and extract all mobile numbers
+      // Undertaking letter: extract ONLY parent/guardian numbers (never student phone)
       setUndertakingLetter(dataUrl);
       setScanningDoc('undertaking');
       try {
         const mobileNums = await scanUndertakingSmart(file, dataUrl);
         setUndertakingPhones(mobileNums);
-        if (!registerForm.getValues('emergencyContact')?.trim() && mobileNums.length > 0) {
-          registerForm.setValue('emergencyContact', mobileNums[0], { shouldValidate: true });
-        }
       } catch {
         // OCR failure on undertaking should not block account creation
       } finally {
@@ -957,7 +954,7 @@ export function LoginPage() {
                               ? 'Verifying ID card Front...'
                               : scanningDoc === 'back'
                                 ? 'Verifying ID Back & reading parent number...'
-                                : 'Reading mobile numbers from Undertaking...'}
+                                : 'Reading parent numbers from Undertaking...'}
                           </span>
                         </div>
                       )}

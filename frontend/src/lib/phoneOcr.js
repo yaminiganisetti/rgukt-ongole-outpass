@@ -407,7 +407,7 @@ const GENERIC_PHONE_LABEL_REGEX =
   /\b(mob|mobile|cell|ph\.?\s*no?|phone|contact|tel|call|no\.?|number)\b/i;
 
 const EXCLUDE_LINE_REGEX =
-  /\b(student|self|college|office|campus|university|rgukt|principal|dean|warden|hostel|aadhaar|aadhar|uid|roll|reg|id\s*no|dob|birth|pin|pincode|zip|fax|landline|website|email)\b/i;
+  /\b(student|self|applicant|candidate|ward'?s?|my\s*(mob|mobile|ph|phone|cell|no|number)|yours?\s+faithfully|signature\s+of\s+(the\s+)?student|college|office|campus|university|rgukt|principal|dean|warden|hostel|aadhaar|aadhar|uid|roll|reg|id\s*no|dob|birth|pin|pincode|zip|fax|landline|website|email)\b/i;
 
 const PHONE_PATTERN =
   /(?<![A-Za-z0-9])(?:\+?91[\s\-./]?)?0?([6-9](?:[\s\-./()]*\d){9})(?![0-9])/g;
@@ -528,7 +528,9 @@ function extractLineCandidates(ocrData, passIndex, { canvasSize = null, origSize
     const isPhoneLine =
       GENERIC_PHONE_LABEL_REGEX.test(rawLine) ||
       GENERIC_PHONE_LABEL_REGEX.test(prev1);
-    const isExcludedLine = EXCLUDE_LINE_REGEX.test(rawLine) && !PARENT_LABEL_REGEX.test(rawLine);
+    const isExcludedLine =
+      (EXCLUDE_LINE_REGEX.test(rawLine) || EXCLUDE_LINE_REGEX.test(prev1)) &&
+      !PARENT_LABEL_REGEX.test(rawLine);
 
     PHONE_PATTERN.lastIndex = 0;
     let match;
@@ -975,8 +977,11 @@ function rankAndDedupeCandidates(
     return [chosen.phone];
   }
 
-  // Undertaking letter: keep verified unique numbers in top-to-bottom reading order
-  const selected = pruned.slice(0, 20);
+  // Undertaking letter: keep ONLY non-excluded (non-student) parent/guardian numbers
+  // in top-to-bottom reading order.
+  const selected = pruned
+    .filter((c) => c.excludedHits === 0 || c.parentHits > 0)
+    .slice(0, 20);
   selected.sort((a, b) => a.minOrderIndex - b.minOrderIndex);
   return selected.map((c) => c.phone);
 }

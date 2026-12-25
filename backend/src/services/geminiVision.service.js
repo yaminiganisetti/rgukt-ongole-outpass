@@ -84,8 +84,10 @@ function buildPrompt(side, expectedRollNumber) {
   }
 
   return [
-    'Read ALL unique 10-digit Indian mobile phone numbers (starting with 6, 7, 8, or 9) appearing anywhere on this college undertaking letter, whether printed or handwritten in pen.',
-    'Ignore dates, roll numbers, PIN codes, and Aadhaar numbers.',
+    'Read ONLY the PARENT / FATHER / MOTHER / GUARDIAN / EMERGENCY CONTACT 10-digit Indian mobile phone numbers (starting with 6, 7, 8, or 9) on this college undertaking letter, whether printed or handwritten in pen.',
+    'STRICTLY EXCLUDE and DO NOT return the STUDENT phone number (ignore any number labeled "Student", "Student Mobile", "Self", "Applicant", "Candidate", "My Mobile/Phone", "Ward", or written under the student signature/name).',
+    'Also ignore college/office/warden/hostel phone numbers, dates, roll numbers, PIN codes, and Aadhaar numbers.',
+    'If a letter shows only the student phone number (no parent/guardian number), return {"phones": []}.',
     'Only include numbers where all 10 digits are clearly legible — do NOT guess blurry digits.',
     'Respond ONLY with strict JSON matching:',
     '{"phones": string[]}',
