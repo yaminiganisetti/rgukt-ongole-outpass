@@ -74,8 +74,7 @@ export function TermsPage() {
           <section className="space-y-2 text-sm text-slate-700 leading-relaxed">
             <h2 className="text-base font-semibold text-slate-900">5. Account Security</h2>
             <p>
-              You are responsible for keeping your login password confidential. Staff accounts
-              (warden and security) require administrator activation before first use. Report any
+              You are responsible for keeping your login password confidential. Report any
               unauthorized access to the campus administrator immediately.
             </p>
           </section>

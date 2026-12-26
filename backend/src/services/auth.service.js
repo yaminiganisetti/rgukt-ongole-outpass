@@ -380,7 +380,7 @@ function createAuthService(prisma, auditService) {
       throw new AppError(
         403,
         'ACCOUNT_INACTIVE',
-        'Your account is pending Admin activation or deactivated. Contact the administrator.'
+        'Your account is deactivated. Contact the administrator.'
       );
     }
 
@@ -513,7 +513,7 @@ function createAuthService(prisma, auditService) {
       throw new AppError(
         403,
         'ACCOUNT_INACTIVE',
-        'Your account is pending Admin activation or deactivated. Contact the administrator.'
+        'Your account is deactivated. Contact the administrator.'
       );
     }
 
@@ -833,8 +833,8 @@ function createAuthService(prisma, auditService) {
         phone,
         passwordHash,
         role,
-        isActive: isCaretakerSignup, // Caretakers can sign in immediately without Admin activation
-        ...(isCaretakerSignup ? { emailVerifiedAt: new Date() } : {}),
+        isActive: true, // All self-registered accounts can sign in immediately without Admin verification
+        emailVerifiedAt: new Date(),
         staffProfile: {
           create: {
             employeeCode,
@@ -855,49 +855,24 @@ function createAuthService(prisma, auditService) {
       },
     });
 
-    // Notify all active administrators only for accounts requiring activation
-    if (!isCaretakerSignup && prisma.user?.findMany && prisma.notification?.createMany) {
-      try {
-        const admins = await prisma.user.findMany({
-          where: { role: 'ADMIN', isActive: true, deletedAt: null },
-          select: { id: true },
-        });
-        if (admins.length > 0) {
-          await prisma.notification.createMany({
-            data: admins.map((a) => ({
-              userId: a.id,
-              eventType: 'STAFF_SIGNUP_PENDING',
-              title: `New ${role === 'WARDEN' ? 'Warden' : 'Security'} Request: ${created.fullName}`,
-              message: `${created.fullName} (${email}, ${phone}) requested a ${role} account. Activate it in User Accounts.`,
-              channel: 'IN_APP',
-              status: 'DELIVERED',
-              metadata: { pendingUserId: created.id, role, employeeCode },
-            })),
-          });
-        }
-      } catch {
-        // Non-blocking notification
-      }
-    }
-
     Promise.resolve(
       auditService.log({
         actorUserId: created.id,
         actorRole: role,
-        action: isCaretakerSignup ? 'AUTH_CARETAKER_SIGNUP' : 'AUTH_STAFF_SIGNUP_PENDING',
+        action: isCaretakerSignup ? 'AUTH_CARETAKER_SIGNUP' : 'AUTH_STAFF_SIGNUP',
         entityType: 'USER',
         entityId: created.id,
-        newValues: { role, email, phone, employeeCode, isActive: isCaretakerSignup },
+        newValues: { role, email, phone, employeeCode, isActive: true },
         req,
       })
     ).catch(() => {});
 
     return {
-      pendingApproval: !isCaretakerSignup,
+      pendingApproval: false,
       user: created,
       message: isCaretakerSignup
         ? 'Caretaker account created. You can now sign in with your email or phone number.'
-        : `Account submitted. An Admin must activate your ${role === 'WARDEN' ? 'Warden' : 'Security'} account before you can sign in.`,
+        : `${role === 'WARDEN' ? 'Warden' : 'Security'} account created. You can now sign in with your email or phone number.`,
     };
   }
 
