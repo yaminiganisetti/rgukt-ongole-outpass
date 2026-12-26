@@ -833,7 +833,8 @@ function createAuthService(prisma, auditService) {
         phone,
         passwordHash,
         role,
-        isActive: false, // Pending Admin activation for security
+        isActive: isCaretakerSignup, // Caretakers can sign in immediately without Admin activation
+        ...(isCaretakerSignup ? { emailVerifiedAt: new Date() } : {}),
         staffProfile: {
           create: {
             employeeCode,
@@ -854,8 +855,8 @@ function createAuthService(prisma, auditService) {
       },
     });
 
-    // Notify all active administrators so they can activate the pending staff account
-    if (prisma.user?.findMany && prisma.notification?.createMany) {
+    // Notify all active administrators only for accounts requiring activation
+    if (!isCaretakerSignup && prisma.user?.findMany && prisma.notification?.createMany) {
       try {
         const admins = await prisma.user.findMany({
           where: { role: 'ADMIN', isActive: true, deletedAt: null },
@@ -883,19 +884,19 @@ function createAuthService(prisma, auditService) {
       auditService.log({
         actorUserId: created.id,
         actorRole: role,
-        action: 'AUTH_STAFF_SIGNUP_PENDING',
+        action: isCaretakerSignup ? 'AUTH_CARETAKER_SIGNUP' : 'AUTH_STAFF_SIGNUP_PENDING',
         entityType: 'USER',
         entityId: created.id,
-        newValues: { role, email, phone, employeeCode, isActive: false },
+        newValues: { role, email, phone, employeeCode, isActive: isCaretakerSignup },
         req,
       })
     ).catch(() => {});
 
     return {
-      pendingApproval: true,
+      pendingApproval: !isCaretakerSignup,
       user: created,
       message: isCaretakerSignup
-        ? 'Caretaker account submitted. An Admin must activate your account before you can sign in with your email or phone number.'
+        ? 'Caretaker account created. You can now sign in with your email or phone number.'
         : `Account submitted. An Admin must activate your ${role === 'WARDEN' ? 'Warden' : 'Security'} account before you can sign in.`,
     };
   }

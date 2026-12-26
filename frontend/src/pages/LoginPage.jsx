@@ -404,7 +404,9 @@ export function LoginPage() {
       );
       setStaffRegSuccess(
         res.data?.message ||
-          `Account submitted. An Admin must activate your ${selectedRole === 'WARDEN' ? 'Warden' : 'Security'} account before you can sign in.`
+          (selectedRole === 'WARDEN'
+            ? 'Caretaker account created. You can now sign in with your email or phone number.'
+            : 'Account submitted. An Admin must activate your Security account before you can sign in.')
       );
       staffRegisterForm.reset();
     } catch (err) {
@@ -682,7 +684,7 @@ export function LoginPage() {
 
                   <p className="text-[11px] text-surface-muted">
                     {selectedRole === 'WARDEN'
-                      ? 'Caretakers register with any email and phone number. Boys Warden, Girls Warden, and Dean use official emails. Requires Admin activation before first sign in.'
+                      ? 'Caretakers can sign in immediately with email or phone number. Boys Warden, Girls Warden, and Dean use official emails.'
                       : 'Requires Admin activation before first sign in.'}
                   </p>
 
