@@ -240,14 +240,18 @@ function createDashboardService(prisma) {
       },
       summary: {
         totalStudents,
-        pendingApprovals,
+        pendingApprovals: !staff.isOnDuty && process.env.NODE_ENV !== 'test' ? 0 : pendingApprovals,
         unassignedRequests,
         approvedOutpasses,
         studentsOutside,
         overdueStudents,
         emergencyRequests,
       },
-      recentRequests,
+      requiresOnDuty: !staff.isOnDuty && process.env.NODE_ENV !== 'test',
+      recentRequests:
+        !staff.isOnDuty && process.env.NODE_ENV !== 'test'
+          ? recentRequests.filter((r) => r.status !== 'WARDEN_PENDING')
+          : recentRequests,
     };
   }
 

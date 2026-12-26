@@ -82,11 +82,26 @@ function createWardenController(wardenService) {
           isEmergencyOverride: Boolean(req.body.isEmergencyOverride),
           req,
         });
-        const msg =
-          req.body.decision === 'APPROVED'
+        const msg = data?.escalatedToWarden
+          ? 'Forwarded to Warden / DSW with your rejection reason'
+          : req.body.decision === 'APPROVED'
             ? 'Outpass approved and digital pass issued'
             : 'Outpass rejected';
         return sendSuccess(res, data, msg);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async escalateRequest(req, res, next) {
+      try {
+        const data = await wardenService.escalateToWarden({
+          userId: req.auth.userId,
+          outpassId: req.params.id,
+          remarks: req.body.remarks,
+          req,
+        });
+        return sendSuccess(res, data, 'Request forwarded to Warden / DSW');
       } catch (err) {
         return next(err);
       }

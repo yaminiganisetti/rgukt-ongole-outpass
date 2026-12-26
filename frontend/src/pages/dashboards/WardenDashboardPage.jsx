@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Users,
@@ -19,26 +19,40 @@ export function WardenDashboardPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const lastDutyRef = useRef(null);
+
+  const loadDashboard = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
+    setError('');
+    try {
+      const res = await api.get('/warden/dashboard');
+      const next = res.data?.data || null;
+      if (next?.warden) {
+        lastDutyRef.current = Boolean(next.warden.isOnDuty);
+      }
+      setData(next);
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to load warden dashboard.'));
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    async function load() {
-      setLoading(true);
-      setError('');
-      try {
-        const res = await api.get('/warden/dashboard');
-        if (active) setData(res.data?.data || null);
-      } catch (err) {
-        if (active) setError(extractApiError(err, 'Unable to load warden dashboard.'));
-      } finally {
-        if (active) setLoading(false);
+    loadDashboard();
+  }, [loadDashboard]);
+
+  const handleDutyChange = useCallback(
+    (dutyData) => {
+      if (!dutyData) return;
+      const nextOnDuty = Boolean(dutyData.isOnDuty);
+      if (lastDutyRef.current !== null && lastDutyRef.current !== nextOnDuty) {
+        lastDutyRef.current = nextOnDuty;
+        loadDashboard({ silent: true });
       }
-    }
-    load();
-    return () => {
-      active = false;
-    };
-  }, []);
+    },
+    [loadDashboard]
+  );
 
   const summary = data?.summary;
 
@@ -64,7 +78,7 @@ export function WardenDashboardPage() {
         </div>
       ) : data ? (
         <div className="space-y-6">
-          <WardenDutyCard />
+          <WardenDutyCard onStatusChange={handleDutyChange} />
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
             <StatCard label="Students" value={summary.totalStudents} icon={Users} />
@@ -107,8 +121,17 @@ export function WardenDashboardPage() {
               </Link>
             </div>
 
+            {data.requiresOnDuty && (
+              <Alert tone="warning" className="mb-4">
+                Go On Duty to receive outpass requests and notifications.
+              </Alert>
+            )}
+
             {data.recentRequests.length === 0 ? (
-              <EmptyState icon={Clock} title="No requests yet" />
+              <EmptyState
+                icon={Clock}
+                title={data.requiresOnDuty ? 'Off Duty' : 'No requests yet'}
+              />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">

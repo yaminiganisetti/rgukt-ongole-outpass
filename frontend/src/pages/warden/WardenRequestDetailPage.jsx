@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, PhoneCall, QrCode, ScanSearch, ShieldAlert, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, PhoneCall, QrCode, ScanSearch, Send, ShieldAlert, XCircle } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
 import { OutpassTimeline } from '../../components/outpass/OutpassTimeline';
 import { IdCardPreviewGrid } from '../../components/outpass/IdCardPreviewGrid';
@@ -79,14 +79,37 @@ export function WardenRequestDetailPage() {
       setData((prev) => ({ ...(prev || {}), ...(res.data?.data || {}) }));
       setRemarks('');
       setParentCallConfirmed(false);
+      const escalated = Boolean(res.data?.data?.escalatedToWarden);
       setFeedback(
-        decision === 'APPROVED'
+        escalated
+          ? 'Forwarded to Warden / DSW with your rejection reason.'
+          : decision === 'APPROVED'
           ? 'Approved. OUT & IN QR codes generated.'
           : 'Request rejected.'
       );
       loadDetail();
     } catch (err) {
       setDecisionError(extractApiError(err, 'Unable to record warden decision.'));
+    } finally {
+      setSubmitting(null);
+    }
+  }
+
+  async function escalateToWarden() {
+    setDecisionError('');
+    setFeedback('');
+    setSubmitting('escalate');
+    try {
+      const res = await api.post(`/warden/requests/${id}/escalate`, {
+        remarks: remarks.trim() || undefined,
+      });
+      setData((prev) => ({ ...(prev || {}), ...(res.data?.data || {}) }));
+      setRemarks('');
+      setParentCallConfirmed(false);
+      setFeedback('Forwarded to Warden / DSW for review.');
+      loadDetail();
+    } catch (err) {
+      setDecisionError(extractApiError(err, 'Unable to forward request to Warden / DSW.'));
     } finally {
       setSubmitting(null);
     }
@@ -223,7 +246,17 @@ export function WardenRequestDetailPage() {
                 {data.isUnassigned && <Badge tone="warning">Unassigned Escalation</Badge>}
                 {data.emergencyOverride && <Badge tone="warning">Emergency Override</Badge>}
               </div>
-              {data.assignedWardenNote && (
+              {data.isEscalatedToWarden && !data.isDswViewer && (
+                <Alert tone="warning" className="mb-4">
+                  Forwarded to Warden / DSW for final decision.
+                </Alert>
+              )}
+              {data.isEscalatedToWarden && data.isDswViewer && (
+                <Alert tone="warning" className="mb-4">
+                  {data.assignedWardenNote || 'Escalated by caretaker for final decision.'}
+                </Alert>
+              )}
+              {!data.isEscalatedToWarden && data.assignedWardenNote && (
                 <p className="text-xs text-surface-muted mb-3">{data.assignedWardenNote}</p>
               )}
 
@@ -447,7 +480,11 @@ export function WardenRequestDetailPage() {
                     rows={2}
                     value={remarks}
                     onChange={(e) => setRemarks(e.target.value)}
-                    placeholder="Optional"
+                    placeholder={
+                      data.canDecide && !data.isDswViewer && data.canEscalateToWarden
+                        ? 'Required for rejection (min 5 characters)'
+                        : 'Optional'
+                    }
                     className="input-field resize-none"
                   />
                 </div>
@@ -462,6 +499,17 @@ export function WardenRequestDetailPage() {
                     <CheckCircle2 className="h-4 w-4" />
                     <span>{data.canDecide ? 'Approve' : 'Override & Approve'}</span>
                   </button>
+                  {data.canDecide && !data.isDswViewer && data.canEscalateToWarden && (
+                    <button
+                      type="button"
+                      disabled={Boolean(submitting)}
+                      onClick={escalateToWarden}
+                      className="btn-secondary"
+                    >
+                      <Send className="h-4 w-4" />
+                      <span>{submitting === 'escalate' ? 'Sending...' : 'Request for Warden'}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={Boolean(submitting)}
@@ -469,7 +517,11 @@ export function WardenRequestDetailPage() {
                     className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-60"
                   >
                     <XCircle className="h-4 w-4" />
-                    <span>Reject</span>
+                    <span>
+                      {data.canDecide && !data.isDswViewer && data.canEscalateToWarden
+                        ? 'Reject & Send to Warden'
+                        : 'Reject'}
+                    </span>
                   </button>
                 </div>
               </section>

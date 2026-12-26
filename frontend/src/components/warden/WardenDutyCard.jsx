@@ -76,6 +76,8 @@ export function WardenDutyCard({ onStatusChange }) {
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   const autoEndingRef = useRef(false);
+  const onStatusChangeRef = useRef(onStatusChange);
+  onStatusChangeRef.current = onStatusChange;
   const promptKey = `campuspass_duty_prompt_${user?.id || 'w'}_${sessionId || 's'}`;
 
   const loadDuty = useCallback(async () => {
@@ -96,13 +98,13 @@ export function WardenDutyCard({ onStatusChange }) {
           setShowDutyPrompt(true);
         }
       }
-      if (typeof onStatusChange === 'function') onStatusChange(data);
+      if (typeof onStatusChangeRef.current === 'function') onStatusChangeRef.current(data);
     } catch (err) {
       setError(extractApiError(err, 'Unable to load duty status.'));
     } finally {
       setLoading(false);
     }
-  }, [onStatusChange, promptKey]);
+  }, [promptKey]);
 
   function dismissDutyPrompt() {
     try {
@@ -131,7 +133,7 @@ export function WardenDutyCard({ onStatusChange }) {
         setDuty(updated);
         setNote('');
         setFeedback(autoNote ? 'Shift ended - marked OFF DUTY automatically.' : 'Marked OFF DUTY');
-        if (typeof onStatusChange === 'function') onStatusChange(updated);
+        if (typeof onStatusChangeRef.current === 'function') onStatusChangeRef.current(updated);
       } catch (err) {
         setError(extractApiError(err, 'Unable to update duty status.'));
       } finally {
@@ -139,7 +141,7 @@ export function WardenDutyCard({ onStatusChange }) {
         autoEndingRef.current = false;
       }
     },
-    [note, onStatusChange]
+    [note]
   );
 
   // Live countdown + automatic Off Duty trigger the moment dutyEndsAt is reached
@@ -209,7 +211,7 @@ export function WardenDutyCard({ onStatusChange }) {
           ? `On Duty · ${updated.unassignedWaitingCount} unassigned waiting`
           : 'Marked ON DUTY'
       );
-      if (typeof onStatusChange === 'function') onStatusChange(updated);
+      if (typeof onStatusChangeRef.current === 'function') onStatusChangeRef.current(updated);
     } catch (err) {
       setError(extractApiError(err, 'Unable to start duty shift.'));
     } finally {
@@ -257,9 +259,9 @@ export function WardenDutyCard({ onStatusChange }) {
             </span>
 
             {isOn && duty.dutyStartsAt && duty.dutyEndsAt && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 border border-brand-200 px-2.5 py-0.5 text-xs font-semibold text-brand-800 tabular-nums">
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-brand-50 border border-brand-200 px-2.5 py-0.5 text-xs font-semibold text-brand-800 tabular-nums">
                 <Clock className="h-3.5 w-3.5" />
-                {formatTimeOnlyIST(duty.dutyStartsAt)} – {formatTimeOnlyIST(duty.dutyEndsAt)}
+                {formatTimeOnlyIST(duty.dutyStartsAt)} - {formatTimeOnlyIST(duty.dutyEndsAt)}
                 {remainingMs !== null && (
                   <span className="text-emerald-700 ml-1">· {formatRemaining(remainingMs)}</span>
                 )}

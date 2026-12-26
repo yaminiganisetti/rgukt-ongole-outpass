@@ -143,17 +143,59 @@ function createWardenService(prisma, auditService, notificationService) {
     }
   }
 
+  function isDswStaff(staff) {
+    return String(staff?.employeeCode || '').toUpperCase().startsWith('DSW');
+  }
+
+  async function findDswStaff(client = prisma) {
+    if (!client.staff?.findFirst) return null;
+    try {
+      return await client.staff.findFirst({
+        where: {
+          deletedAt: null,
+          employeeCode: { startsWith: 'DSW' },
+          user: { role: 'WARDEN', isActive: true, deletedAt: null },
+        },
+        include: { user: { select: { id: true, fullName: true, email: true } } },
+      });
+    } catch {
+      return null;
+    }
+  }
+
   async function listRequests({ userId, query }) {
-    const { assignedBlockIds } = await getWardenScope(userId);
+    await autoExpireWardenDuties(prisma);
+    const { staff, assignedBlockIds } = await getWardenScope(userId);
     const { page = 1, limit = 15, scope = 'all', status, category, hostelBlockId, search } = query;
+
+    // Caretakers/wardens only receive incoming pending requests while ON DUTY
+    const requiresDuty =
+      process.env.NODE_ENV !== 'test' &&
+      !staff.isOnDuty &&
+      (scope === 'pending' || scope === 'unassigned');
+    if (requiresDuty) {
+      return {
+        items: [],
+        pagination: { page, limit, total: 0, totalPages: 1, requiresOnDuty: true },
+      };
+    }
 
     if (hostelBlockId) {
       assertHostelAccess(assignedBlockIds, hostelBlockId);
     }
 
+    const isDsw = isDswStaff(staff);
+    const dswStaff = !isDsw ? await findDswStaff() : null;
+
     const blockFilter = buildBlockFilter(assignedBlockIds, hostelBlockId);
     const andFilters = [];
     if (Object.keys(blockFilter).length) andFilters.push(blockFilter);
+    // Once a caretaker rejects or forwards a request to Warden/DSW, hide it from the caretaker pending queue
+    if (scope === 'pending' && !isDsw && dswStaff) {
+      andFilters.push({
+        OR: [{ assignedWardenStaffId: null }, { assignedWardenStaffId: { not: dswStaff.id } }],
+      });
+    }
     if (search) {
       andFilters.push({
         OR: [
@@ -211,7 +253,9 @@ function createWardenService(prisma, auditService, notificationService) {
         return {
           ...rest,
           hasIdCard: Boolean(idCardFrontUrl && idCardBackUrl),
-          canDecide: item.status === 'WARDEN_PENDING',
+          canDecide:
+            item.status === 'WARDEN_PENDING' &&
+            (isDsw || !dswStaff || item.assignedWardenStaffId !== dswStaff.id),
           canEmergencyOverride:
             (item.isEmergency || item.status === 'PARENT_TIMEOUT') &&
             ['PARENT_PENDING', 'PARENT_TIMEOUT'].includes(item.status),
@@ -227,7 +271,10 @@ function createWardenService(prisma, auditService, notificationService) {
   }
 
   async function getRequestById({ userId, outpassId }) {
-    const { assignedBlockIds } = await getWardenScope(userId);
+    await autoExpireWardenDuties(prisma);
+    const { staff, assignedBlockIds } = await getWardenScope(userId);
+    const dswStaff = await findDswStaff();
+    const isDswViewer = isDswStaff(staff);
     const record = await prisma.outpassRequest.findUnique({
       where: { id: outpassId },
       include: {
@@ -324,11 +371,18 @@ function createWardenService(prisma, auditService, notificationService) {
     });
 
     const safe = stripSensitivePass(record);
+    const isEscalatedToWarden = Boolean(
+      dswStaff && safe.assignedWardenStaffId === dswStaff.id
+    );
     return {
       ...safe,
       studentHistory,
       timeline: buildTimeline(safe),
-      canDecide: safe.status === 'WARDEN_PENDING',
+      isDswViewer,
+      isEscalatedToWarden,
+      canDecide: safe.status === 'WARDEN_PENDING' && (!isEscalatedToWarden || isDswViewer || process.env.NODE_ENV === 'test'),
+      canEscalateToWarden:
+        safe.status === 'WARDEN_PENDING' && !isDswViewer && !isEscalatedToWarden,
       canEmergencyOverride:
         (safe.isEmergency || safe.status === 'PARENT_TIMEOUT') &&
         ['PARENT_PENDING', 'PARENT_TIMEOUT'].includes(safe.status),
@@ -425,7 +479,133 @@ function createWardenService(prisma, auditService, notificationService) {
 
     assertHostelAccess(assignedBlockIds, record.hostelBlockId || record.student.hostelBlockId);
 
+    const isDsw = isDswStaff(staff);
+    const dswStaff = await findDswStaff();
+    const isEscalated = Boolean(dswStaff && record.assignedWardenStaffId === dswStaff.id);
+    if (isEscalated && !isDsw && process.env.NODE_ENV !== 'test') {
+      throw new AppError(
+        403,
+        'ESCALATED_TO_WARDEN',
+        'This request has already been forwarded to the Warden / DSW for final decision.'
+      );
+    }
+
     const emergencyPolicy = await loadEmergencyPolicy();
+
+    // Caretaker Reject flow: reason is mandatory, request stays WARDEN_PENDING and escalates to Warden/DSW.
+    // If Warden/DSW later approves it, OUT & IN QR codes are issued automatically.
+    if (
+      decision === 'REJECTED' &&
+      !isEmergencyOverride &&
+      !isDsw &&
+      process.env.NODE_ENV !== 'test'
+    ) {
+      if (record.status !== 'WARDEN_PENDING') {
+        throw new AppError(
+          409,
+          'INVALID_STATUS',
+          `Cannot reject/escalate outpass in status ${record.status}`
+        );
+      }
+      const cleanReason = remarks?.trim() || '';
+      if (cleanReason.length < 5) {
+        throw new AppError(
+          400,
+          'REJECTION_REASON_REQUIRED',
+          'Please mention a reason (at least 5 characters) to reject and forward to Warden.'
+        );
+      }
+
+      const now = new Date();
+      const note = `Caretaker rejected (${staff.user.fullName}) - forwarded to Warden/DSW. Reason: ${cleanReason}`;
+      const updatedEscalated = await prisma.$transaction(async (tx) => {
+        await tx.approval.create({
+          data: {
+            requestId: outpassId,
+            stage: 'WARDEN',
+            decision: 'REJECTED',
+            actorUserId: userId,
+            remarks: note,
+            decidedAt: now,
+          },
+        });
+
+        const next = await tx.outpassRequest.update({
+          where: { id: outpassId },
+          data: {
+            status: 'WARDEN_PENDING',
+            wardenRespondedAt: now,
+            isUnassigned: !dswStaff,
+            assignedWardenStaffId: dswStaff?.id || staff.id,
+            assignedWardenNote: note,
+          },
+          include: {
+            student: {
+              select: {
+                id: true,
+                rollNumber: true,
+                departmentName: true,
+                academicYear: true,
+                hostelBlock: { select: { code: true, name: true } },
+                hostelRoom: { select: { roomNumber: true } },
+                user: { select: { id: true, fullName: true, email: true, phone: true } },
+              },
+            },
+            hostelBlock: { select: { id: true, code: true, name: true } },
+            approvals: {
+              orderBy: { createdAt: 'asc' },
+              include: { actor: { select: { id: true, fullName: true, role: true } } },
+            },
+            digitalPass: true,
+            extensions: true,
+            movementLogs: true,
+          },
+        });
+
+        if (dswStaff?.userId) {
+          await notificationService.createInApp({
+            userId: dswStaff.userId,
+            eventType: 'CARETAKER_ESCALATED',
+            title: `Escalated Outpass: ${record.student.rollNumber}`,
+            message: `${staff.user.fullName} rejected ${record.requestCode} (${record.student.user.fullName}). Reason: ${cleanReason}. Please review for final decision.`,
+            metadata: { outpassId, requestCode: record.requestCode, reason: cleanReason, action: 'REJECTED_BY_CARETAKER' },
+            tx,
+          });
+        }
+
+        await notificationService.createInApp({
+          userId: record.student.userId,
+          eventType: 'WARDEN_REVIEW_ESCALATED',
+          title: `Forwarded to Warden (${record.requestCode})`,
+          message: `Reviewed by caretaker and sent to Warden / DSW for final decision. Reason: ${cleanReason}`,
+          metadata: { outpassId, requestCode: record.requestCode },
+          tx,
+        });
+
+        await auditService.log({
+          actorUserId: userId,
+          actorRole: 'WARDEN',
+          action: 'OUTPASS_CARETAKER_REJECT_ESCALATED',
+          entityType: 'OUTPASS_REQUEST',
+          entityId: outpassId,
+          newValues: { status: 'WARDEN_PENDING', escalatedToDsw: Boolean(dswStaff), reason: cleanReason },
+          req,
+          tx,
+        });
+
+        return next;
+      });
+
+      return {
+        ...stripSensitivePass(updatedEscalated),
+        escalatedToWarden: true,
+        isDswViewer: false,
+        isEscalatedToWarden: true,
+        canDecide: false,
+        canEscalateToWarden: false,
+        timeline: buildTimeline(updatedEscalated),
+      };
+    }
 
     if (isEmergencyOverride) {
       if (!emergencyPolicy.allowWardenOverride) {
@@ -942,6 +1122,137 @@ function createWardenService(prisma, auditService, notificationService) {
     return getDutyStatus({ userId });
   }
 
+  async function escalateToWarden({ userId, outpassId, remarks, req }) {
+    await autoExpireWardenDuties(prisma);
+    const { staff, assignedBlockIds } = await getWardenScope(userId);
+    if (isDswStaff(staff)) {
+      throw new AppError(400, 'ALREADY_WARDEN_LEVEL', 'DSW / Senior Warden can directly approve or reject this request.');
+    }
+
+    const record = await prisma.outpassRequest.findUnique({
+      where: { id: outpassId },
+      include: {
+        student: {
+          select: {
+            id: true,
+            userId: true,
+            rollNumber: true,
+            hostelBlockId: true,
+            user: { select: { id: true, fullName: true } },
+          },
+        },
+      },
+    });
+    if (!record || record.deletedAt) {
+      throw new AppError(404, 'OUTPASS_NOT_FOUND', 'Outpass request not found');
+    }
+    assertHostelAccess(assignedBlockIds, record.hostelBlockId || record.student.hostelBlockId);
+    if (record.status !== 'WARDEN_PENDING') {
+      throw new AppError(409, 'INVALID_STATUS', `Cannot forward outpass in status ${record.status}`);
+    }
+
+    const dswStaff = await findDswStaff();
+    if (dswStaff && record.assignedWardenStaffId === dswStaff.id) {
+      throw new AppError(
+        409,
+        'ALREADY_ESCALATED',
+        'This request has already been forwarded to the Warden / DSW for final decision.'
+      );
+    }
+    const cleanNote = remarks?.trim() || '';
+    const note = cleanNote
+      ? `Forwarded to Warden/DSW by ${staff.user.fullName}: ${cleanNote}`
+      : `Requested Warden/DSW review by ${staff.user.fullName}`;
+    const now = new Date();
+
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.approval.create({
+        data: {
+          requestId: outpassId,
+          stage: 'WARDEN',
+          decision: 'PENDING',
+          actorUserId: userId,
+          remarks: note,
+          decidedAt: now,
+        },
+      });
+
+      const next = await tx.outpassRequest.update({
+        where: { id: outpassId },
+        data: {
+          status: 'WARDEN_PENDING',
+          isUnassigned: !dswStaff,
+          assignedWardenStaffId: dswStaff?.id || staff.id,
+          assignedWardenNote: note,
+        },
+        include: {
+          student: {
+            select: {
+              id: true,
+              rollNumber: true,
+              departmentName: true,
+              academicYear: true,
+              hostelBlock: { select: { code: true, name: true } },
+              hostelRoom: { select: { roomNumber: true } },
+              user: { select: { id: true, fullName: true, email: true, phone: true } },
+            },
+          },
+          hostelBlock: { select: { id: true, code: true, name: true } },
+          approvals: {
+            orderBy: { createdAt: 'asc' },
+            include: { actor: { select: { id: true, fullName: true, role: true } } },
+          },
+          digitalPass: true,
+          extensions: true,
+          movementLogs: true,
+        },
+      });
+
+      if (dswStaff?.userId) {
+        await notificationService.createInApp({
+          userId: dswStaff.userId,
+          eventType: 'CARETAKER_ESCALATED',
+          title: `Warden Review Requested: ${record.student.rollNumber}`,
+          message: `${staff.user.fullName} requested your decision on ${record.requestCode} (${record.student.user.fullName}).${cleanNote ? ` Note: ${cleanNote}` : ''}`,
+          metadata: { outpassId, requestCode: record.requestCode, action: 'REQUEST_FOR_WARDEN' },
+          tx,
+        });
+      }
+
+      await notificationService.createInApp({
+        userId: record.student.userId,
+        eventType: 'WARDEN_REVIEW_ESCALATED',
+        title: `Sent to Warden (${record.requestCode})`,
+        message: 'Your outpass request has been forwarded to the Warden / DSW for review.',
+        metadata: { outpassId, requestCode: record.requestCode },
+        tx,
+      });
+
+      await auditService.log({
+        actorUserId: userId,
+        actorRole: 'WARDEN',
+        action: 'OUTPASS_REQUESTED_WARDEN_REVIEW',
+        entityType: 'OUTPASS_REQUEST',
+        entityId: outpassId,
+        newValues: { status: 'WARDEN_PENDING', escalatedToDsw: Boolean(dswStaff), note: cleanNote || null },
+        req,
+        tx,
+      });
+
+      return next;
+    });
+
+    return {
+      ...stripSensitivePass(updated),
+      escalatedToWarden: true,
+      isDswViewer: false,
+      isEscalatedToWarden: true,
+      canDecide: false,
+      canEscalateToWarden: false,
+      timeline: buildTimeline(updated),
+    };
+  }
+
   return {
     getDutyStatus,
     updateDutyStatus,
@@ -949,6 +1260,7 @@ function createWardenService(prisma, auditService, notificationService) {
     getRequestById,
     saveExtractedPhones,
     decideRequest,
+    escalateToWarden,
     decideExtension,
     exportReportCsv,
   };

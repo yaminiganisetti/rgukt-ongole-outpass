@@ -90,6 +90,10 @@ const wardenDutyUpdateSchema = z
     }
   });
 
+const wardenEscalateSchema = z.object({
+  remarks: z.string().trim().max(600, 'Remarks must not exceed 600 characters').optional(),
+});
+
 const wardenSavePhonesSchema = z.object({
   extractedIdPhones: z.array(z.string().trim().regex(/^\+?[0-9]{10,15}$/)).max(20).optional(),
   extractedUndertakingPhones: z.array(z.string().trim().regex(/^\+?[0-9]{10,15}$/)).max(20).optional(),
@@ -101,5 +105,6 @@ module.exports = {
   wardenExtensionDecisionSchema,
   wardenReportQuerySchema,
   wardenDutyUpdateSchema,
+  wardenEscalateSchema,
   wardenSavePhonesSchema,
 };

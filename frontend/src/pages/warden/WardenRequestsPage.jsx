@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FileText, Search } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
+import { WardenDutyCard } from '../../components/warden/WardenDutyCard';
 import { Alert, Badge, EmptyState, Spinner } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
 import { formatCategoryLabel, formatDateTimeIST, getStatusMeta } from '../../lib/format';
@@ -22,10 +23,12 @@ export function WardenRequestsPage({ scope = 'pending' }) {
   const title = SCOPE_TITLES[scope] || SCOPE_TITLES.all;
   const [items, setItems] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [requiresOnDuty, setRequiresOnDuty] = useState(false);
   const [category, setCategory] = useState('');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const lastDutyRef = useRef(null);
 
   const loadList = useCallback(
     async (page = 1) => {
@@ -36,8 +39,13 @@ export function WardenRequestsPage({ scope = 'pending' }) {
         if (category) params.category = category;
         if (search.trim()) params.search = search.trim();
         const res = await api.get('/warden/requests', { params });
+        const meta = res.data?.meta || { page: 1, totalPages: 1, total: 0 };
         setItems(res.data?.data || []);
-        setPagination(res.data?.meta || { page: 1, totalPages: 1, total: 0 });
+        setPagination(meta);
+        setRequiresOnDuty(Boolean(meta.requiresOnDuty));
+        if (meta.requiresOnDuty) {
+          lastDutyRef.current = false;
+        }
       } catch (err) {
         setError(extractApiError(err, 'Unable to load hostel requests.'));
       } finally {
@@ -47,6 +55,20 @@ export function WardenRequestsPage({ scope = 'pending' }) {
     [scope, category, search]
   );
 
+  const handleDutyChange = useCallback(
+    (dutyData) => {
+      if (!dutyData) return;
+      const nextOnDuty = Boolean(dutyData.isOnDuty);
+      if (nextOnDuty && lastDutyRef.current === false) {
+        lastDutyRef.current = true;
+        loadList(1);
+      } else {
+        lastDutyRef.current = nextOnDuty;
+      }
+    },
+    [loadList]
+  );
+
   useEffect(() => {
     const t = setTimeout(() => loadList(1), 200);
     return () => clearTimeout(t);
@@ -54,6 +76,12 @@ export function WardenRequestsPage({ scope = 'pending' }) {
 
   return (
     <AppShell title={title}>
+      {requiresOnDuty && (
+        <div className="mb-5">
+          <WardenDutyCard onStatusChange={handleDutyChange} />
+        </div>
+      )}
+
       <div className="card-panel p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
           <div className="relative flex-1 max-w-sm">
@@ -92,6 +120,11 @@ export function WardenRequestsPage({ scope = 'pending' }) {
           <div className="py-12 flex justify-center">
             <Spinner />
           </div>
+        ) : requiresOnDuty ? (
+          <EmptyState
+            icon={FileText}
+            title="You are Off Duty. Click On Duty to receive pending requests."
+          />
         ) : items.length === 0 ? (
           <EmptyState icon={FileText} title="No requests" />
         ) : (
