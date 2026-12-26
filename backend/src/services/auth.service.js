@@ -18,8 +18,8 @@ const {
   PHONE_REGEX,
 } = require('../validators/auth.validators');
 const {
+  findAuthorizedWardenByEmail,
   findAuthorizedWardenByName,
-  findAuthorizedWardenByPhone,
   isAuthorizedWardenUser,
 } = require('../config/authorizedWardens');
 
@@ -757,20 +757,13 @@ function createAuthService(prisma, auditService) {
 
     let authorizedWarden = null;
     if (role === 'WARDEN' && env.NODE_ENV !== 'test') {
-      authorizedWarden = findAuthorizedWardenByName(payload.fullName);
+      authorizedWarden =
+        findAuthorizedWardenByEmail(email) || findAuthorizedWardenByName(payload.fullName);
       if (!authorizedWarden) {
         throw new AppError(
           403,
           'UNAUTHORIZED_WARDEN',
-          'Only officially allotted RGUKT Ongole wardens can create a Warden account. Name must match the official list.'
-        );
-      }
-      const phoneMatch = findAuthorizedWardenByPhone(phone);
-      if (phoneMatch && phoneMatch.employeeCode !== authorizedWarden.employeeCode) {
-        throw new AppError(
-          403,
-          'WARDEN_DETAILS_MISMATCH',
-          'Phone number does not match the official warden record for this name.'
+          'Warden accounts are restricted to the 3 official emails: boyswarden@rguktong.ac.in, girlswarden@rguktong.ac.in, and dsw@rguktong.ac.in.'
         );
       }
     }
@@ -1112,11 +1105,11 @@ function createAuthService(prisma, auditService) {
     const userUpdate = {};
     if (payload.fullName !== undefined) {
       const nextName = payload.fullName.trim();
-      if (role === 'WARDEN' && env.NODE_ENV !== 'test' && !findAuthorizedWardenByName(nextName)) {
+      if (role === 'WARDEN' && env.NODE_ENV !== 'test' && !findAuthorizedWardenByName(nextName) && !findAuthorizedWardenByEmail(user.email)) {
         throw new AppError(
           403,
           'UNAUTHORIZED_WARDEN',
-          'Warden name must match the official RGUKT Ongole wardens list.'
+          'Warden account name must match the official RGUKT Ongole warden account.'
         );
       }
       userUpdate.fullName = nextName;
