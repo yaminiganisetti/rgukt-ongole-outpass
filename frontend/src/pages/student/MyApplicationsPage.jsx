@@ -69,30 +69,25 @@ export function MyApplicationsPage({ mode = 'all' }) {
 
   return (
     <AppShell
-      title={isHistory ? 'Outpass History' : 'My Applications'}
-      subtitle={
-        isHistory
-          ? 'Completed, rejected, cancelled, and expired outpass records'
-          : 'Track approval progress, cancel eligible requests, and view past passes'
-      }
+      title={isHistory ? 'History' : 'My Applications'}
       actions={
         !isHistory && (
           <Link to="/student/apply" className="btn-primary py-1.5 px-3 text-xs sm:text-sm">
             <PlusCircle className="h-4 w-4" />
-            <span className="hidden sm:inline">Apply Outpass</span>
+            <span className="hidden sm:inline">Apply</span>
           </Link>
         )
       }
     >
-      <div className="card-panel p-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-5">
+      <div className="card-panel p-5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
           <div className="relative flex-1 max-w-sm">
             <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search reference, destination, reason..."
+              placeholder="Search ref, destination..."
               className="input-field pl-10"
             />
           </div>
@@ -145,26 +140,21 @@ export function MyApplicationsPage({ mode = 'all' }) {
         ) : items.length === 0 ? (
           <EmptyState
             icon={FileText}
-            title={isHistory ? 'No past outpasses yet' : 'No matching applications'}
-            description={
-              isHistory
-                ? 'Closed outpass applications will be archived here for your records.'
-                : 'Submit a new outpass request or adjust your active filters.'
-            }
+            title={isHistory ? 'No history yet' : 'No applications found'}
           />
         ) : (
           <>
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left">
-                <thead className="text-xs uppercase text-surface-muted border-b border-surface-border">
+                <thead className="text-[11px] uppercase tracking-wide text-surface-muted border-b border-surface-border">
                   <tr>
-                    <th className="py-2.5 pr-4 font-medium">Reference</th>
-                    <th className="py-2.5 pr-4 font-medium">Category</th>
-                    <th className="py-2.5 pr-4 font-medium">Destination</th>
-                    <th className="py-2.5 pr-4 font-medium">Departure (IST)</th>
-                    <th className="py-2.5 pr-4 font-medium">Return (IST)</th>
-                    <th className="py-2.5 pr-4 font-medium">Status</th>
-                    <th className="py-2.5 text-right font-medium">Actions</th>
+                    <th className="py-2 pr-4 font-medium">Ref</th>
+                    <th className="py-2 pr-4 font-medium">Type</th>
+                    <th className="py-2 pr-4 font-medium">Destination</th>
+                    <th className="py-2 pr-4 font-medium">Departure</th>
+                    <th className="py-2 pr-4 font-medium">Return</th>
+                    <th className="py-2 pr-4 font-medium">Status</th>
+                    <th className="py-2 text-right font-medium">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-border">

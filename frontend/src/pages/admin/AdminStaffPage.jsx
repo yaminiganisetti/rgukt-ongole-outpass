@@ -121,10 +121,7 @@ export function AdminStaffPage() {
   }
 
   return (
-    <AppShell
-      title="Staff & Live Warden Duty"
-      subtitle="Monitor live warden duty status, assign hostel blocks & gates, and track duty history"
-    >
+    <AppShell title="Staff & Duty">
       {error && <Alert tone="error" className="mb-5">{error}</Alert>}
       {feedback && <Alert tone="success" className="mb-5">{feedback}</Alert>}
 
@@ -142,9 +139,9 @@ export function AdminStaffPage() {
               </div>
             </div>
             {dutyRoster.unassignedPendingCount > 0 && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-3 py-1 text-xs font-semibold text-amber-800">
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1 text-xs font-semibold text-amber-800">
                 <AlertTriangle className="h-3.5 w-3.5" />
-                {dutyRoster.unassignedPendingCount} unassigned request(s) escalated
+                {dutyRoster.unassignedPendingCount} unassigned
               </span>
             )}
           </div>
@@ -201,7 +198,7 @@ export function AdminStaffPage() {
                       <th className="py-2 pr-4 font-medium">Warden</th>
                       <th className="py-2 pr-4 font-medium">Status</th>
                       <th className="py-2 pr-4 font-medium">Note</th>
-                      <th className="py-2 font-medium">Timestamp (IST)</th>
+                      <th className="py-2 font-medium">Time</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-surface-border">
@@ -319,7 +316,7 @@ export function AdminStaffPage() {
                       ) : (
                         <div className="flex flex-wrap gap-2">
                           {s.assignments.map((a) => (
-                            <span key={a.id} className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 border border-brand-200 px-2.5 py-0.5 text-xs text-brand-900">
+                            <span key={a.id} className="inline-flex items-center gap-1.5 rounded-md bg-brand-50 border border-brand-200 px-2 py-0.5 text-xs text-brand-900">
                               <span>{a.hostelBlock ? `Hostel ${a.hostelBlock.code}` : `Gate ${a.gate?.code}`}</span>
                               <button type="button" onClick={() => revoke(a.id)} className="text-red-700 hover:underline font-medium">×</button>
                             </span>

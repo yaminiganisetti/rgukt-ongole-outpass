@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { CalendarClock, MapPin, Send, UserCheck } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
-import { Alert, Badge, Spinner } from '../../components/ui/Primitives';
+import { Alert, Spinner } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
 import {
   OUTPASS_CATEGORY_OPTIONS,
@@ -118,64 +118,23 @@ export function ApplyOutpassPage() {
           <Spinner size="lg" />
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Auto-populated Student Details */}
-          <aside className="card-panel p-6 h-fit space-y-4">
-            <div className="flex items-center gap-2">
-              <UserCheck className="h-5 w-5 text-brand-700" />
-              <h2 className="text-base font-semibold text-slate-900">Student Details</h2>
-            </div>
-            {student && (
-              <dl className="space-y-2.5 text-sm pt-2 border-t border-surface-border">
-                <div>
-                  <dt className="text-xs text-surface-muted">Full Name</dt>
-                  <dd className="font-medium text-slate-900">{student.fullName}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-surface-muted">Roll Number</dt>
-                  <dd className="font-medium text-slate-900">{student.rollNumber}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-surface-muted">Department & Year</dt>
-                  <dd className="font-medium text-slate-900">
-                    {student.departmentName} ({student.academicYear})
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-surface-muted">Hostel & Room</dt>
-                  <dd className="font-medium text-slate-900">
-                    {student.hostelBlock
-                      ? `${student.hostelBlock.code} · Room ${student.hostelRoom?.roomNumber || '-'}`
-                      : 'Unassigned'}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-surface-muted">Hostel Curfew</dt>
-                  <dd className="font-medium text-slate-900">
-                    {student.hostelBlock?.curfewTime || '21:00'} IST
-                  </dd>
-                </div>
-              </dl>
-            )}
-          </aside>
-
-          {/* Application Form */}
-          <section className="card-panel p-6 lg:col-span-2">
-            <h2 className="text-base font-semibold text-slate-900 mb-5">Outpass Details</h2>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          {/* Application Form (first on mobile) */}
+          <section className="card-panel p-5 lg:col-span-2 lg:order-2">
+            <h2 className="text-sm font-semibold text-slate-900 mb-4">Outpass Details</h2>
 
             {serverError && (
-              <Alert tone="error" className="mb-5">
+              <Alert tone="error" className="mb-4">
                 {serverError}
               </Alert>
             )}
 
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
-              {/* 3-Card Category Selector: Going to Home | General Outing | Emergency */}
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
               <div>
-                <span className="block text-sm font-medium text-slate-700 mb-2">
-                  Outpass type
+                <span className="block text-xs font-medium text-slate-700 mb-2">
+                  Type
                 </span>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-3 gap-2">
                   {OUTPASS_CATEGORY_OPTIONS.map((opt) => {
                     const active = selectedCategory === opt.value;
                     return (
@@ -183,13 +142,13 @@ export function ApplyOutpassPage() {
                         key={opt.value}
                         type="button"
                         onClick={() => setValue('category', opt.value, { shouldValidate: true })}
-                        className={`text-left rounded-xl border p-3.5 transition-colors ${
+                        className={`rounded-lg border px-2.5 py-2.5 transition-colors ${
                           active
-                            ? 'border-brand-700 bg-brand-50 ring-2 ring-brand-700/20'
+                            ? 'border-brand-700 bg-brand-50 ring-1 ring-brand-700/30'
                             : 'border-surface-border bg-white hover:border-brand-200'
                         }`}
                       >
-                        <p className={`text-sm font-semibold text-center ${active ? 'text-brand-800' : 'text-slate-800'}`}>
+                        <p className={`text-xs sm:text-sm font-semibold text-center ${active ? 'text-brand-800' : 'text-slate-800'}`}>
                           {opt.label}
                         </p>
                       </button>
@@ -201,9 +160,8 @@ export function ApplyOutpassPage() {
                 )}
               </div>
 
-              {/* Destination */}
               <div>
-                <label htmlFor="destination" className="block text-sm font-medium text-slate-700 mb-1.5">
+                <label htmlFor="destination" className="block text-xs font-medium text-slate-700 mb-1">
                   Destination
                 </label>
                 <div className="relative">
@@ -221,39 +179,31 @@ export function ApplyOutpassPage() {
                 )}
               </div>
 
-              {/* Departure Schedule */}
-              <div className="rounded-lg border border-surface-border bg-slate-50/60 p-4 space-y-4">
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-surface-muted">
-                  <CalendarClock className="h-4 w-4 text-brand-700" />
-                  <span>Departure Schedule (Asia/Kolkata IST)</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-lg border border-surface-border bg-slate-50/60 p-3.5">
+                <div>
+                  <label htmlFor="departureDate" className="flex items-center gap-1.5 text-xs font-medium text-slate-700 mb-1">
+                    <CalendarClock className="h-3.5 w-3.5 text-brand-700" />
+                    <span>Departure date</span>
+                  </label>
+                  <input id="departureDate" type="date" className="input-field" {...register('departureDate')} />
+                  {errors.departureDate && (
+                    <p className="mt-1 text-xs text-red-700">{errors.departureDate.message}</p>
+                  )}
                 </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label htmlFor="departureDate" className="block text-xs font-medium text-slate-700 mb-1">
-                      Departure date
-                    </label>
-                    <input id="departureDate" type="date" className="input-field" {...register('departureDate')} />
-                    {errors.departureDate && (
-                      <p className="mt-1 text-xs text-red-700">{errors.departureDate.message}</p>
-                    )}
-                  </div>
-                  <div>
-                    <label htmlFor="departureTime" className="block text-xs font-medium text-slate-700 mb-1">
-                      Departure time
-                    </label>
-                    <input id="departureTime" type="time" className="input-field" {...register('departureTime')} />
-                    {errors.departureTime && (
-                      <p className="mt-1 text-xs text-red-700">{errors.departureTime.message}</p>
-                    )}
-                  </div>
+                <div>
+                  <label htmlFor="departureTime" className="block text-xs font-medium text-slate-700 mb-1">
+                    Departure time
+                  </label>
+                  <input id="departureTime" type="time" className="input-field" {...register('departureTime')} />
+                  {errors.departureTime && (
+                    <p className="mt-1 text-xs text-red-700">{errors.departureTime.message}</p>
+                  )}
                 </div>
               </div>
 
-              {/* Reason */}
               <div>
-                <label htmlFor="reason" className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Reason for leaving
+                <label htmlFor="reason" className="block text-xs font-medium text-slate-700 mb-1">
+                  Reason
                 </label>
                 <textarea
                   id="reason"
@@ -267,9 +217,8 @@ export function ApplyOutpassPage() {
                 )}
               </div>
 
-              {/* Additional Remarks */}
               <div>
-                <label htmlFor="remarks" className="block text-sm font-medium text-slate-700 mb-1.5">
+                <label htmlFor="remarks" className="block text-xs font-medium text-slate-700 mb-1">
                   Remarks <span className="text-surface-muted font-normal">(optional)</span>
                 </label>
                 <textarea
@@ -284,7 +233,7 @@ export function ApplyOutpassPage() {
                 )}
               </div>
 
-              <div className="pt-2 flex flex-wrap items-center justify-end gap-3">
+              <div className="pt-1 flex items-center justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => navigate('/student')}
@@ -301,13 +250,53 @@ export function ApplyOutpassPage() {
                   ) : (
                     <>
                       <Send className="h-4 w-4" />
-                      <span>Submit application</span>
+                      <span>Submit</span>
                     </>
                   )}
                 </button>
               </div>
             </form>
           </section>
+
+          {/* Compact Student Summary */}
+          <aside className="card-panel p-5 h-fit space-y-3 lg:order-1">
+            <div className="flex items-center gap-2">
+              <UserCheck className="h-4 w-4 text-brand-700" />
+              <h2 className="text-sm font-semibold text-slate-900">Student</h2>
+            </div>
+            {student && (
+              <dl className="space-y-2 text-sm pt-2 border-t border-surface-border">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-xs text-surface-muted">Name</dt>
+                  <dd className="font-medium text-slate-900 text-right">{student.fullName}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-xs text-surface-muted">ID</dt>
+                  <dd className="font-medium text-slate-900">{student.rollNumber}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-xs text-surface-muted">Dept</dt>
+                  <dd className="font-medium text-slate-900">
+                    {student.departmentName} ({student.academicYear})
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-xs text-surface-muted">Hostel</dt>
+                  <dd className="font-medium text-slate-900">
+                    {student.hostelBlock
+                      ? `${student.hostelBlock.code} · R${student.hostelRoom?.roomNumber || '-'}`
+                      : 'Unassigned'}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-xs text-surface-muted">Curfew</dt>
+                  <dd className="font-medium text-slate-900">
+                    {student.hostelBlock?.curfewTime || '21:00'}
+                  </dd>
+                </div>
+              </dl>
+            )}
+          </aside>
         </div>
       )}
     </AppShell>

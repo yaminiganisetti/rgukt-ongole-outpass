@@ -79,12 +79,12 @@ export function StaffProfilePage() {
 
   return (
     <AppShell title="Profile">
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 max-w-5xl">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 max-w-5xl">
         {/* Read-only account summary */}
-        <section className="card-panel p-6 h-fit space-y-4">
+        <section className="card-panel p-5 h-fit space-y-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-50 text-brand-700 shrink-0">
-              <User className="h-6 w-6" />
+            <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-brand-50 text-brand-700 shrink-0">
+              <User className="h-5 w-5" />
             </div>
             <div className="min-w-0">
               <p className="text-base font-bold text-slate-900 truncate">{user?.fullName}</p>

@@ -97,12 +97,11 @@ export function OutpassDetailPage() {
 
   return (
     <AppShell
-      title={data ? `Outpass ${data.requestCode}` : 'Outpass Details'}
-      subtitle="Application timeline, approvals, and movement status"
+      title={data ? data.requestCode : 'Outpass'}
       actions={
         <Link to="/student/applications" className="btn-secondary py-1.5 px-3 text-xs sm:text-sm">
           <ArrowLeft className="h-4 w-4" />
-          <span className="hidden sm:inline">Back to list</span>
+          <span className="hidden sm:inline">Back</span>
         </Link>
       }
     >
@@ -171,18 +170,18 @@ export function OutpassDetailPage() {
                   <dd className="font-medium text-slate-900 mt-0.5">{data.emergencyContact}</dd>
                 </div>
                 <div className="sm:col-span-2">
-                  <dt className="text-xs text-surface-muted">Departure (IST)</dt>
+                  <dt className="text-xs text-surface-muted">Departure</dt>
                   <dd className="font-medium text-slate-900 mt-0.5">
                     {formatDateTimeIST(data.departureAt)}
                   </dd>
                 </div>
                 <div className="sm:col-span-2">
-                  <dt className="text-xs text-surface-muted">Reason for Leaving</dt>
+                  <dt className="text-xs text-surface-muted">Reason</dt>
                   <dd className="text-slate-800 mt-0.5">{data.reason}</dd>
                 </div>
                 {data.remarks && (
                   <div className="sm:col-span-2">
-                    <dt className="text-xs text-surface-muted">Additional Remarks</dt>
+                    <dt className="text-xs text-surface-muted">Remarks</dt>
                     <dd className="text-slate-800 mt-0.5">{data.remarks}</dd>
                   </div>
                 )}
@@ -231,7 +230,7 @@ export function OutpassDetailPage() {
                       <dd className="font-mono font-semibold text-slate-900">{data.digitalPass.passCode}</dd>
                     </div>
                     <div>
-                      <dt className="text-xs text-surface-muted">Valid Until (IST)</dt>
+                      <dt className="text-xs text-surface-muted">Valid Until</dt>
                       <dd className="font-medium text-slate-900">{formatDateTimeIST(data.digitalPass.validUntil)}</dd>
                     </div>
                   </dl>
@@ -252,9 +251,6 @@ export function OutpassDetailPage() {
                   </Alert>
                 ) : (
                   <>
-                    <p className="text-xs text-surface-muted mb-4">
-                      Submit a new expected return date and time. Institutional approval is required before your pass validity extends.
-                    </p>
                     {extError && (
                       <Alert tone="error" className="mb-4">
                         {extError}

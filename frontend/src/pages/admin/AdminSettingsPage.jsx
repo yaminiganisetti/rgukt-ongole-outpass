@@ -141,8 +141,7 @@ export function AdminSettingsPage() {
 
   return (
     <AppShell
-      title="Policy & System Settings"
-      subtitle="Configure institutional rules, holiday calendar, and automated sweep jobs"
+      title="Settings"
       actions={
         <button type="button" disabled={Boolean(busy)} onClick={() => runJob('/admin/jobs/overdue-scan', 'Overdue scan')} className="btn-primary py-1.5 px-3 text-xs">
           <Clock className="h-3.5 w-3.5" />
