@@ -261,7 +261,7 @@ export function StudentProfilePage() {
           {/* Read-only identity + documents */}
           <section className="card-panel p-6 h-fit space-y-5">
             <div className="flex items-center gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-50 text-brand-700 shrink-0">
+              <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-brand-50 text-brand-700 shrink-0">
                 <UserCircle className="h-7 w-7" />
               </div>
               <div className="min-w-0">

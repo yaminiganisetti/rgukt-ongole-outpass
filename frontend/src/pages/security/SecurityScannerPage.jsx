@@ -357,7 +357,7 @@ export function SecurityScannerPage() {
           ) : verified ? (
             <div className="space-y-4">
               <div className="flex items-start gap-3.5 p-4 rounded-xl bg-surface-bg border border-surface-border">
-                <div className="h-14 w-14 rounded-full bg-brand-100 text-brand-800 flex items-center justify-center shrink-0 overflow-hidden">
+                <div className="h-14 w-14 rounded-lg bg-brand-100 text-brand-800 flex items-center justify-center shrink-0 overflow-hidden">
                   {verified.student.photoUrl ? (
                     <img
                       src={verified.student.photoUrl}

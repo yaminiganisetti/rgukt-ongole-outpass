@@ -14,7 +14,7 @@ export function UnauthorizedPage() {
         <BrandLogo />
       </div>
       <div className="card-panel border-t-[4px] border-t-brand-700 p-8 max-w-md w-full text-center shadow-elevated">
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-red-50 text-red-700">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-red-50 text-red-700">
           <ShieldAlert className="h-6 w-6" />
         </div>
         <h1 className="text-xl font-bold text-slate-900">Access restricted</h1>

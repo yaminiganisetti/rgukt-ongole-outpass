@@ -252,7 +252,7 @@ export function WardenDutyCard({ onStatusChange }) {
             >
               <span
                 className={`h-2 w-2 rounded-full ${
-                  isOn ? 'bg-emerald-600 animate-pulse' : 'bg-slate-400'
+                  isOn ? 'bg-emerald-600' : 'bg-slate-400'
                 }`}
               />
               {isOn ? 'ON DUTY' : 'OFF DUTY'}
@@ -378,7 +378,7 @@ export function WardenDutyCard({ onStatusChange }) {
           aria-labelledby="duty-prompt-title"
         >
           <div className="w-full max-w-sm rounded-2xl bg-white border border-surface-border shadow-elevated p-6 text-center space-y-5">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-brand-50 text-brand-700">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-lg bg-brand-50 text-brand-700">
               <Power className="h-6 w-6" />
             </div>
             <div>
