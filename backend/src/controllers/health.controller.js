@@ -1,5 +1,5 @@
 const { sendSuccess, sendError } = require('../utils/errors');
-const { isGoogleSheetsConfigured } = require('../services/googleSheets');
+const { isGoogleSheetsConfigured, getGoogleSheetsDiagnostics } = require('../services/googleSheets');
 const { isGeminiConfigured } = require('../services/geminiVision.service');
 
 function createHealthController(prisma) {
@@ -25,6 +25,10 @@ function createHealthController(prisma) {
       } catch {
         return sendError(res, 503, 'DATABASE_UNAVAILABLE', 'Database connection is unavailable');
       }
+    },
+    async sheetsStatus(_req, res) {
+      const status = await getGoogleSheetsDiagnostics();
+      return sendSuccess(res, status, status.connected ? 'Google Sheets connected' : 'Google Sheets unavailable');
     },
   };
 }

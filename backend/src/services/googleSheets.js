@@ -1,7 +1,6 @@
 const { google } = require('googleapis');
 const logger = require('../config/logger');
 
-const SHEET_NAME = process.env.GOOGLE_SHEET_TAB || 'Outpasses';
 const TIMEZONE = process.env.APP_TIMEZONE || 'Asia/Kolkata';
 
 const HEADER_ROW = [
@@ -21,33 +20,55 @@ const HEADER_ROW = [
 ];
 
 let cachedSheetsClient = null;
+let cachedCredKey = '';
 let tabVerified = false;
+let lastSyncState = { at: null, status: null, error: null, outpassId: null };
+
+function getSheetTabName() {
+  return String(process.env.GOOGLE_SHEET_TAB || 'Outpasses').trim() || 'Outpasses';
+}
+
+function getSpreadsheetId() {
+  const raw = String(process.env.GOOGLE_SHEET_ID || '').trim();
+  const match = raw.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
+  return match ? match[1] : raw;
+}
+
+function getEnvCreds() {
+  return {
+    clientId: String(process.env.GOOGLE_CLIENT_ID || '').trim(),
+    clientSecret: String(process.env.GOOGLE_CLIENT_SECRET || '').trim(),
+    refreshToken: String(process.env.GOOGLE_REFRESH_TOKEN || '').trim(),
+    redirectUri: String(process.env.GOOGLE_REDIRECT_URI || 'http://localhost').trim(),
+    spreadsheetId: getSpreadsheetId(),
+  };
+}
 
 function isGoogleSheetsConfigured() {
   if (process.env.NODE_ENV === 'test') return false;
-  return Boolean(
-    process.env.GOOGLE_CLIENT_ID &&
-      process.env.GOOGLE_CLIENT_SECRET &&
-      process.env.GOOGLE_REFRESH_TOKEN &&
-      process.env.GOOGLE_SHEET_ID
-  );
+  const c = getEnvCreds();
+  return Boolean(c.clientId && c.clientSecret && c.refreshToken && c.spreadsheetId);
 }
 
 function getSheetsClient() {
   if (!isGoogleSheetsConfigured()) return null;
-  if (!cachedSheetsClient) {
+  const c = getEnvCreds();
+  const credKey = `${c.clientId}:${c.refreshToken.slice(-8)}:${c.spreadsheetId}`;
+  if (!cachedSheetsClient || cachedCredKey !== credKey) {
     const oauth2Client = new google.auth.OAuth2(
-      process.env.GOOGLE_CLIENT_ID,
-      process.env.GOOGLE_CLIENT_SECRET,
-      process.env.GOOGLE_REDIRECT_URI || 'http://localhost'
+      c.clientId,
+      c.clientSecret,
+      c.redirectUri
     );
     oauth2Client.setCredentials({
-      refresh_token: process.env.GOOGLE_REFRESH_TOKEN,
+      refresh_token: c.refreshToken,
     });
     cachedSheetsClient = google.sheets({
       version: 'v4',
       auth: oauth2Client,
     });
+    cachedCredKey = credKey;
+    tabVerified = false;
   }
   return cachedSheetsClient;
 }
@@ -75,9 +96,10 @@ function safeCell(value) {
 }
 
 async function findOutpassRow(sheets, spreadsheetId, outpassCode) {
+  const sheetName = getSheetTabName();
   const response = await sheets.spreadsheets.values.get({
     spreadsheetId,
-    range: `${SHEET_NAME}!A2:A`,
+    range: `${sheetName}!A2:A`,
   });
   const rows = response.data.values || [];
   const index = rows.findIndex((row) => String(row[0] || '') === String(outpassCode));
@@ -122,17 +144,18 @@ const DATE_FIELDS = new Set(['fromDate', 'toDate', 'appliedAt', 'outTime', 'inTi
 
 async function ensureSheetTab(sheets, spreadsheetId) {
   if (tabVerified) return;
+  const sheetName = getSheetTabName();
   const meta = await sheets.spreadsheets.get({
     spreadsheetId,
     fields: 'sheets.properties.title',
   });
   const titles = (meta.data.sheets || []).map((s) => s.properties?.title).filter(Boolean);
 
-  if (!titles.includes(SHEET_NAME)) {
+  if (!titles.includes(sheetName)) {
     await sheets.spreadsheets.batchUpdate({
       spreadsheetId,
       requestBody: {
-        requests: [{ addSheet: { properties: { title: SHEET_NAME } } }],
+        requests: [{ addSheet: { properties: { title: sheetName } } }],
       },
     });
   }
@@ -140,13 +163,13 @@ async function ensureSheetTab(sheets, spreadsheetId) {
   // Write Row 1 headers if A1:M1 is empty
   const existing = await sheets.spreadsheets.values.get({
     spreadsheetId,
-    range: `${SHEET_NAME}!A1:M1`,
+    range: `${sheetName}!A1:M1`,
   });
   const firstRow = existing.data.values?.[0] || [];
   if (firstRow.length === 0) {
     await sheets.spreadsheets.values.update({
       spreadsheetId,
-      range: `${SHEET_NAME}!A1:M1`,
+      range: `${sheetName}!A1:M1`,
       valueInputOption: 'RAW',
       requestBody: { values: [HEADER_ROW] },
     });
@@ -158,12 +181,13 @@ async function ensureSheetTab(sheets, spreadsheetId) {
 async function addOutpassToSheet(data) {
   const sheets = getSheetsClient();
   if (!sheets) return { skipped: true };
-  const spreadsheetId = process.env.GOOGLE_SHEET_ID;
+  const spreadsheetId = getSpreadsheetId();
+  const sheetName = getSheetTabName();
   await ensureSheetTab(sheets, spreadsheetId);
 
   await sheets.spreadsheets.values.append({
     spreadsheetId,
-    range: `${SHEET_NAME}!A:M`,
+    range: `${sheetName}!A:M`,
     valueInputOption: 'RAW',
     insertDataOption: 'INSERT_ROWS',
     requestBody: { values: [buildRow(data)] },
@@ -174,7 +198,8 @@ async function addOutpassToSheet(data) {
 async function updateOutpassInSheet(outpassCode, updates, fallbackData = null) {
   const sheets = getSheetsClient();
   if (!sheets) return { skipped: true };
-  const spreadsheetId = process.env.GOOGLE_SHEET_ID;
+  const spreadsheetId = getSpreadsheetId();
+  const sheetName = getSheetTabName();
   await ensureSheetTab(sheets, spreadsheetId);
 
   const row = await findOutpassRow(sheets, spreadsheetId, outpassCode);
@@ -188,7 +213,7 @@ async function updateOutpassInSheet(outpassCode, updates, fallbackData = null) {
   const data = Object.entries(updates)
     .filter(([key]) => Boolean(UPDATE_COLUMNS[key]))
     .map(([key, value]) => ({
-      range: `${SHEET_NAME}!${UPDATE_COLUMNS[key]}${row}`,
+      range: `${sheetName}!${UPDATE_COLUMNS[key]}${row}`,
       values: [[safeCell(DATE_FIELDS.has(key) ? formatIST(value) : value)]],
     }));
 
@@ -204,7 +229,7 @@ async function updateOutpassInSheet(outpassCode, updates, fallbackData = null) {
   return { updated: true, row };
 }
 
-function withTimeout(promise, ms = 10000) {
+function withTimeout(promise, ms = 25000) {
   let timer;
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error(`Google Sheets request timed out after ${ms}ms`)), ms);
@@ -212,56 +237,131 @@ function withTimeout(promise, ms = 10000) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+function formatSheetsError(err) {
+  const apiMsg =
+    err?.response?.data?.error_description ||
+    err?.response?.data?.error?.message ||
+    err?.message ||
+    'Unknown Google Sheets error';
+  return String(apiMsg).slice(0, 220);
+}
+
 /**
- * Awaited safe helpers (with 10s timeout + try/catch) so Google Sheets updates
+ * Awaited safe helpers (with 25s timeout + try/catch) so Google Sheets updates
  * reliably complete before the HTTP response finishes, while still ensuring
  * any Sheets error NEVER breaks outpass creation, approval, or gate scanning.
  */
 async function syncOutpassCreatedAsync(data) {
   if (!isGoogleSheetsConfigured()) return { skipped: true };
+  const outpassId = data.outpassId || data.requestCode;
   try {
-    return await withTimeout(addOutpassToSheet(data), 10000);
+    const res = await withTimeout(addOutpassToSheet(data), 25000);
+    lastSyncState = { at: new Date().toISOString(), status: 'OK', error: null, outpassId };
+    return res;
   } catch (err) {
+    const errorText = formatSheetsError(err);
+    lastSyncState = { at: new Date().toISOString(), status: 'FAILED', error: errorText, outpassId };
     logger.error('Google Sheets append failed (non-fatal)', {
-      outpassId: data.outpassId || data.requestCode,
-      error: err?.message,
-      details: err?.response?.data || null,
+      outpassId,
+      error: errorText,
     });
-    return { failed: true, error: err?.message };
+    return { failed: true, error: errorText };
   }
 }
 
 async function syncOutpassUpdatedAsync(outpassCode, updates, fallbackData = null) {
   if (!isGoogleSheetsConfigured()) return { skipped: true };
   try {
-    return await withTimeout(updateOutpassInSheet(outpassCode, updates, fallbackData), 10000);
+    const res = await withTimeout(updateOutpassInSheet(outpassCode, updates, fallbackData), 25000);
+    lastSyncState = { at: new Date().toISOString(), status: 'OK', error: null, outpassId: outpassCode };
+    return res;
   } catch (err) {
+    const errorText = formatSheetsError(err);
+    lastSyncState = { at: new Date().toISOString(), status: 'FAILED', error: errorText, outpassId: outpassCode };
     logger.error('Google Sheets update failed (non-fatal)', {
       outpassId: outpassCode,
-      error: err?.message,
-      details: err?.response?.data || null,
+      error: errorText,
     });
-    return { failed: true, error: err?.message };
+    return { failed: true, error: errorText };
   }
 }
 
 async function verifyGoogleSheetsConnection() {
   const sheets = getSheetsClient();
   if (!sheets) throw new Error('Google Sheets environment variables are not configured');
+  const spreadsheetId = getSpreadsheetId();
   const response = await sheets.spreadsheets.get({
-    spreadsheetId: process.env.GOOGLE_SHEET_ID,
+    spreadsheetId,
+    fields: 'properties.title,sheets.properties.title',
   });
   return response.data.properties.title;
 }
 
+async function getGoogleSheetsDiagnostics() {
+  const configured = isGoogleSheetsConfigured();
+  const tab = getSheetTabName();
+  if (!configured) {
+    return {
+      configured: false,
+      connected: false,
+      tab,
+      error: 'Missing GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN, or GOOGLE_SHEET_ID',
+      lastSync: lastSyncState,
+    };
+  }
+  try {
+    const sheets = getSheetsClient();
+    const spreadsheetId = getSpreadsheetId();
+    const meta = await withTimeout(
+      sheets.spreadsheets.get({
+        spreadsheetId,
+        fields: 'properties.title,sheets.properties.title',
+      }),
+      15000
+    );
+    const tabs = (meta.data.sheets || []).map((s) => s.properties?.title).filter(Boolean);
+    let rowCount = 0;
+    if (tabs.includes(tab)) {
+      const vals = await withTimeout(
+        sheets.spreadsheets.values.get({
+          spreadsheetId,
+          range: `${tab}!A:A`,
+        }),
+        15000
+      );
+      rowCount = (vals.data.values || []).length;
+    }
+    return {
+      configured: true,
+      connected: true,
+      title: meta.data.properties?.title || '',
+      tab,
+      tabExists: tabs.includes(tab),
+      rowCount,
+      lastSync: lastSyncState,
+    };
+  } catch (err) {
+    return {
+      configured: true,
+      connected: false,
+      tab,
+      error: formatSheetsError(err),
+      lastSync: lastSyncState,
+    };
+  }
+}
+
 module.exports = {
-  SHEET_NAME,
+  get SHEET_NAME() {
+    return getSheetTabName();
+  },
   isGoogleSheetsConfigured,
   addOutpassToSheet,
   updateOutpassInSheet,
   syncOutpassCreatedAsync,
   syncOutpassUpdatedAsync,
   verifyGoogleSheetsConnection,
+  getGoogleSheetsDiagnostics,
   buildRow,
   formatIST,
 };
