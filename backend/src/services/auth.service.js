@@ -647,7 +647,7 @@ function createAuthService(prisma, auditService) {
         ? 'Could not deliver the OTP right now. Please try again shortly.'
         : isPhone
           ? 'SMS delivery is not configured yet (set SMS_PROVIDER=fast2sms and FAST2SMS_API_KEY, or SMS_PROVIDER=twilio in Render).'
-          : 'Email delivery is not configured yet (set EMAIL_PROVIDER=resend and RESEND_API_KEY in Render).';
+          : 'Email delivery is not configured yet (set EMAIL_PROVIDER=smtp with SMTP_USER and SMTP_PASS in Render).';
 
     return {
       message,
