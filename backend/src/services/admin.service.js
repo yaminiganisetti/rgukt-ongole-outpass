@@ -1,6 +1,8 @@
 const crypto = require('crypto');
 const { AppError } = require('../utils/errors');
 const { hashPassword } = require('../utils/crypto');
+const { env } = require('../config/env');
+const { findAuthorizedWardenByName } = require('../config/authorizedWardens');
 const { STUDENT_ID_FULL_REGEX } = require('../validators/auth.validators');
 
 function parseSimpleCsv(csvText) {
@@ -68,6 +70,13 @@ function createAdminService(prisma, auditService) {
     }
     if (['WARDEN', 'SECURITY', 'ADMIN'].includes(payload.role) && !payload.employeeCode) {
       throw new AppError(400, 'EMPLOYEE_CODE_REQUIRED', 'Employee code is required for staff accounts');
+    }
+    if (payload.role === 'WARDEN' && env.NODE_ENV !== 'test' && !findAuthorizedWardenByName(payload.fullName)) {
+      throw new AppError(
+        403,
+        'UNAUTHORIZED_WARDEN',
+        'Only officially allotted RGUKT Ongole wardens can be added as WARDEN accounts.'
+      );
     }
 
     const passwordHash = await hashPassword(payload.password);

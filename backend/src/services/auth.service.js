@@ -17,6 +17,11 @@ const {
   STUDENT_EMAIL_REGEX,
   PHONE_REGEX,
 } = require('../validators/auth.validators');
+const {
+  findAuthorizedWardenByName,
+  findAuthorizedWardenByPhone,
+  isAuthorizedWardenUser,
+} = require('../config/authorizedWardens');
 
 const DUMMY_PASSWORD_HASH_PROMISE = hashPassword('TimingEqualizer@2026!');
 
@@ -287,6 +292,23 @@ function createAuthService(prisma, auditService) {
           'Student accounts must use a valid RGUKT ID and @rguktong.ac.in email.'
         );
       }
+    }
+
+    if (user.role === 'WARDEN' && env.NODE_ENV !== 'test' && !isAuthorizedWardenUser(user)) {
+      await auditService.log({
+        actorUserId: user.id,
+        actorRole: user.role,
+        action: 'AUTH_LOGIN_UNAUTHORIZED_WARDEN',
+        entityType: 'USER',
+        entityId: user.id,
+        newValues: { fullName: user.fullName, email: user.email },
+        req,
+      });
+      throw new AppError(
+        403,
+        'UNAUTHORIZED_WARDEN',
+        'Access denied. Only officially allotted RGUKT Ongole wardens can sign in.'
+      );
     }
 
     if (user.lockedUntil && user.lockedUntil > new Date()) {
@@ -732,12 +754,37 @@ function createAuthService(prisma, auditService) {
 
     const email = payload.email.trim().toLowerCase();
     const phone = payload.phone.replace(/[\s\-()]/g, '');
+
+    let authorizedWarden = null;
+    if (role === 'WARDEN' && env.NODE_ENV !== 'test') {
+      authorizedWarden = findAuthorizedWardenByName(payload.fullName);
+      if (!authorizedWarden) {
+        throw new AppError(
+          403,
+          'UNAUTHORIZED_WARDEN',
+          'Only officially allotted RGUKT Ongole wardens can create a Warden account. Name must match the official list.'
+        );
+      }
+      const phoneMatch = findAuthorizedWardenByPhone(phone);
+      if (phoneMatch && phoneMatch.employeeCode !== authorizedWarden.employeeCode) {
+        throw new AppError(
+          403,
+          'WARDEN_DETAILS_MISMATCH',
+          'Phone number does not match the official warden record for this name.'
+        );
+      }
+    }
+
     const autoPrefix = role === 'WARDEN' ? 'WRD' : 'SEC';
     const employeeCode = (
-      payload.employeeCode?.trim() || `${autoPrefix}-${crypto.randomInt(100000, 999999)}`
+      authorizedWarden?.employeeCode ||
+      payload.employeeCode?.trim() ||
+      `${autoPrefix}-${crypto.randomInt(100000, 999999)}`
     ).toUpperCase();
     const designation =
-      payload.designation?.trim() || (role === 'WARDEN' ? 'Hostel Warden' : 'Gate Security Officer');
+      authorizedWarden?.designation ||
+      payload.designation?.trim() ||
+      (role === 'WARDEN' ? 'Hostel Warden' : 'Gate Security Officer');
 
     const [existingEmail, existingPhone, existingCode, hostel, gate, passwordHash] = await Promise.all([
       prisma.user.findUnique({ where: { email }, select: { id: true } }),
@@ -1064,7 +1111,15 @@ function createAuthService(prisma, auditService) {
 
     const userUpdate = {};
     if (payload.fullName !== undefined) {
-      userUpdate.fullName = payload.fullName.trim();
+      const nextName = payload.fullName.trim();
+      if (role === 'WARDEN' && env.NODE_ENV !== 'test' && !findAuthorizedWardenByName(nextName)) {
+        throw new AppError(
+          403,
+          'UNAUTHORIZED_WARDEN',
+          'Warden name must match the official RGUKT Ongole wardens list.'
+        );
+      }
+      userUpdate.fullName = nextName;
     }
     if (payload.phone !== undefined) {
       const cleanPhone = payload.phone.replace(/[\s\-()]/g, '');
