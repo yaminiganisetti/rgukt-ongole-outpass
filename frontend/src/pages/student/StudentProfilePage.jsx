@@ -13,6 +13,7 @@ import { contactProfileSchema } from '../../lib/outpassSchemas';
 import {
   areImagesLikelySame,
   formatPhoneDisplay,
+  namesMatch,
   normalizePhoneList,
 } from '../../lib/phoneOcr';
 import { scanIdCardSmart, scanUndertakingSmart } from '../../lib/documentScanner';
@@ -27,6 +28,7 @@ export function StudentProfilePage() {
 
   // Optional document updates
   const [newFront, setNewFront] = useState('');
+  const [newFrontMeta, setNewFrontMeta] = useState(null);
   const [newBack, setNewBack] = useState('');
   const [newUndertaking, setNewUndertaking] = useState('');
   const [idPhones, setIdPhones] = useState([]);
@@ -118,13 +120,23 @@ export function StudentProfilePage() {
 
         setScanningDoc(field);
         try {
-          const result = await scanIdCardSmart(file, dataUrl, field, student?.rollNumber || '');
+          const result = await scanIdCardSmart(
+            file,
+            dataUrl,
+            field,
+            student?.rollNumber || '',
+            student?.fullName || ''
+          );
           if (!result.isValid) {
-            setError(result.reason || 'Please upload a valid college ID card photo.');
+            setError(result.reason || 'Please upload a valid photo of your own RGUKT ID card.');
             return;
           }
           if (field === 'front') {
             setNewFront(dataUrl);
+            setNewFrontMeta({
+              rollNumber: result.cardRollNumber || '',
+              fullName: result.cardStudentName || '',
+            });
           } else {
             setNewBack(dataUrl);
             if (result.parentPhones?.length > 0) {
@@ -188,6 +200,12 @@ export function StudentProfilePage() {
         setError('ID Front and ID Back cannot be the same photo. Please upload both sides.');
         return;
       }
+      if (newFront && newFrontMeta?.fullName && !namesMatch(values.fullName, newFrontMeta.fullName)) {
+        setError(
+          `ID card name (${newFrontMeta.fullName}) does not match your Full Name (${values.fullName}). Upload only your own ID card.`
+        );
+        return;
+      }
 
       const payload = {
         fullName: values.fullName,
@@ -216,6 +234,7 @@ export function StudentProfilePage() {
         setUndPhones(updated.extractedUndertakingPhones || []);
       }
       setNewFront('');
+      setNewFrontMeta(null);
       setNewBack('');
       setNewUndertaking('');
       setPhonesTouched(false);

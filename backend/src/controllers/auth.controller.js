@@ -35,6 +35,7 @@ function createAuthController(authService) {
           enhancedDataUrl: req.body.enhancedImageDataUrl || '',
           side: req.body.side,
           expectedRollNumber: req.body.expectedRollNumber || '',
+          expectedFullName: req.body.expectedFullName || '',
         });
         return sendSuccess(res, result, result.available ? 'Document scanned' : 'Vision OCR unavailable');
       } catch (err) {

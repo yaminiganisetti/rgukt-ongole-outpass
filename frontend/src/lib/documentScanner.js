@@ -9,13 +9,16 @@ const REMOTE_SCAN_TIMEOUT_MS = 38000;
  * on the Back side. Sends high-resolution original + sharpened/contrast-enhanced images
  * to backend Gemini Vision (multi-pass digit consensus) and falls back to local OCR.
  */
-export async function scanIdCardSmart(file, dataUrl, side, expectedRollNumber = '') {
+export async function scanIdCardSmart(
+  file,
+  dataUrl,
+  side,
+  expectedRollNumber = '',
+  expectedFullName = ''
+) {
   if (dataUrl || file) {
     try {
-      const scanImgs =
-        side === 'back'
-          ? await prepareHighResScanImages(file, dataUrl)
-          : { originalDataUrl: dataUrl, enhancedDataUrl: '' };
+      const scanImgs = await prepareHighResScanImages(file, dataUrl);
 
       const res = await api.post(
         '/auth/scan-document',
@@ -24,6 +27,7 @@ export async function scanIdCardSmart(file, dataUrl, side, expectedRollNumber = 
           ...(scanImgs.enhancedDataUrl ? { enhancedImageDataUrl: scanImgs.enhancedDataUrl } : {}),
           side,
           expectedRollNumber: expectedRollNumber || '',
+          expectedFullName: expectedFullName || '',
         },
         {
           _skipRefresh: true,
@@ -36,6 +40,8 @@ export async function scanIdCardSmart(file, dataUrl, side, expectedRollNumber = 
           isValid: Boolean(data.isValid),
           reason: data.reason || '',
           parentPhones: Array.isArray(data.parentPhones) ? data.parentPhones : [],
+          cardRollNumber: data.cardRollNumber || '',
+          cardStudentName: data.cardStudentName || '',
           suggestedPhone: '',
           needsManualPhone: Boolean(data.needsManualPhone),
           source: data.source || 'gemini',
@@ -49,6 +55,8 @@ export async function scanIdCardSmart(file, dataUrl, side, expectedRollNumber = 
   const localResult = await verifyAndScanIdCard(file, side, expectedRollNumber);
   return {
     ...localResult,
+    cardRollNumber: '',
+    cardStudentName: '',
     source: 'local',
   };
 }

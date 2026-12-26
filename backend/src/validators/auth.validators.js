@@ -112,6 +112,7 @@ const scanDocumentSchema = z.object({
   enhancedImageDataUrl: scanImageSchema.optional().or(z.literal('')),
   side: z.enum(['front', 'back', 'undertaking']),
   expectedRollNumber: z.string().trim().max(40).optional().or(z.literal('')),
+  expectedFullName: z.string().trim().max(150).optional().or(z.literal('')),
 });
 
 const forgotPasswordSchema = z.object({ email: emailSchema });

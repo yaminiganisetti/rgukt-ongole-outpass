@@ -50,21 +50,173 @@ function normalizePhoneArray(list) {
   return out;
 }
 
-function buildPrompt(side, expectedRollNumber) {
+function normalizeRollId(raw) {
+  const clean = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (clean.length < 4) return '';
+  // Tolerate OCR reading leading letter O as digit 0 for Ongole IDs (e.g. 0220486 -> O220486)
+  if (/^0\d{5,7}$/.test(clean)) return `O${clean.slice(1)}`;
+  return clean;
+}
+
+function rollsMatch(expectedRoll, cardRoll) {
+  const exp = normalizeRollId(expectedRoll);
+  const card = normalizeRollId(cardRoll);
+  if (!exp || !card) return false;
+  if (exp === card) return true;
+  // Tolerate a single O/0 swap inside the body while keeping prefix & digits strict
+  return exp.replace(/0/g, 'O') === card.replace(/0/g, 'O');
+}
+
+function levenshtein(a, b) {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  let prev = Array.from({ length: n + 1 }, (_, i) => i);
+  for (let i = 1; i <= m; i += 1) {
+    const curr = [i];
+    for (let j = 1; j <= n; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    prev = curr;
+  }
+  return prev[n];
+}
+
+function nameTokens(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 2 && !['mr', 'ms', 'mrs', 'kumari', 'sri', 'smt', 'miss', 'name', 'student'].includes(t));
+}
+
+function nameInitials(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length === 1);
+}
+
+function tokensClose(a, b) {
+  if (a === b) return true;
+  const minLen = Math.min(a.length, b.length);
+  if (minLen >= 4 && levenshtein(a, b) <= 1) return true;
+  if (minLen >= 7 && levenshtein(a, b) <= 2) return true;
+  return false;
+}
+
+/**
+ * Checks whether the student name read from an ID card belongs to the same person
+ * who entered expectedName. Supports reordered Indian names ("Ganisetti Yamini" vs
+ * "Yamini Ganisetti"), initials ("G. Yamini" vs "Ganisetti Yamini"), and tiny
+ * 1-letter pen/OCR misreads while rejecting a clearly different person's name.
+ */
+function namesMatch(expectedName, cardName) {
+  const expTokens = nameTokens(expectedName);
+  const cardTokens = nameTokens(cardName);
+  if (expTokens.length === 0 || cardTokens.length === 0) return true;
+
+  let matchedExp = 0;
+  for (const et of expTokens) {
+    if (cardTokens.some((ct) => tokensClose(et, ct))) matchedExp += 1;
+  }
+
+  let matchedCard = 0;
+  for (const ct of cardTokens) {
+    if (expTokens.some((et) => tokensClose(et, ct))) matchedCard += 1;
+  }
+
+  if (matchedExp >= 2 || matchedCard >= 2) return true;
+
+  // Handle single-word match paired with a matching surname initial (e.g. "G Yamini" vs "Ganisetti Yamini")
+  if (matchedExp === 1 && matchedCard === 1) {
+    const expInit = nameInitials(expectedName);
+    const cardInit = nameInitials(cardName);
+    const hasInitialBridge =
+      expInit.some((ch) => cardTokens.some((ct) => ct.startsWith(ch))) ||
+      cardInit.some((ch) => expTokens.some((et) => et.startsWith(ch))) ||
+      expTokens.length === 1 ||
+      cardTokens.length === 1;
+    if (hasInitialBridge) return true;
+  }
+
+  return false;
+}
+
+/**
+ * Verifies deterministically that an uploaded RGUKT ID card belongs to the student
+ * who entered expectedRollNumber / expectedFullName.
+ */
+function checkCardIdentityMatch({ side, expectedRollNumber, expectedFullName, cardRollNumber, cardStudentName }) {
+  const expRoll = String(expectedRollNumber || '').trim().toUpperCase();
+  const expName = String(expectedFullName || '').trim();
+  const cardRoll = String(cardRollNumber || '').trim().toUpperCase();
+  const cardName = String(cardStudentName || '').trim();
+
+  if (side === 'front') {
+    if (expRoll) {
+      if (!cardRoll) {
+        return {
+          matched: false,
+          reason: 'Could not read the College ID number on ID Front. Upload a clearer photo of your own ID card.',
+        };
+      }
+      if (!rollsMatch(expRoll, cardRoll)) {
+        return {
+          matched: false,
+          reason: `ID card number (${cardRoll}) does not match your entered College ID (${expRoll}). Upload only your own ID card.`,
+        };
+      }
+    }
+
+    if (expName && cardName && !namesMatch(expName, cardName)) {
+      return {
+        matched: false,
+        reason: `ID card name (${cardName}) does not match your entered Full Name (${expName}). Upload only your own ID card.`,
+      };
+    }
+
+    return { matched: true, reason: '' };
+  }
+
+  // Back side: roll number is not always printed on every RGUKT back layout,
+  // so reject only when a roll number IS clearly visible and belongs to someone else.
+  if (side === 'back' && expRoll && cardRoll && !rollsMatch(expRoll, cardRoll)) {
+    return {
+      matched: false,
+      reason: `ID Back number (${cardRoll}) does not match your entered College ID (${expRoll}). Upload only your own ID card.`,
+    };
+  }
+
+  return { matched: true, reason: '' };
+}
+
+function buildPrompt(side, expectedRollNumber, expectedFullName) {
   const rollHint = expectedRollNumber
-    ? `The student entered roll number "${expectedRollNumber}" (for cross-check only; accept any valid RGUKT ID card).`
+    ? `The student entered College ID "${expectedRollNumber}". Read the ACTUAL roll number printed/written on the card independently (do NOT copy "${expectedRollNumber}" if the card shows a different ID).`
     : 'Accept any valid RGUKT ID card from Ongole (O), Nuzvid (N), RK Valley / Idupulapaya (R), Srikakulam (S), or Basar (B).';
+
+  const nameHint = expectedFullName
+    ? `The student entered Full Name "${expectedFullName}". Read the ACTUAL student name printed/written on the card independently (do NOT copy "${expectedFullName}" if the card shows a different name).`
+    : '';
 
   if (side === 'front') {
     return [
-      'You are verifying a photo uploaded as the FRONT side of a student RGUKT college ID card.',
+      'You are verifying a photo uploaded as the FRONT side of a student RGUKT college ID card AND transcribing the student College ID number and Full Name shown on the card.',
+      'You may be given TWO views of the SAME photo: (1) original photo, and (2) a sharpened, contrast-enhanced version to help you read faint or pen-written text.',
       'RGUKT = Rajiv Gandhi University of Knowledge Technologies (AP IIIT / TS IIIT), campuses: Ongole, Nuzvid, RK Valley (Idupulapaya), Srikakulam, Basar. Cards may be digital/printed OR filled in with pen/handwriting.',
       rollHint,
+      nameHint,
       'Reject if the image is: NOT an RGUKT ID card (e.g. SRM, VIT, JNTU, other colleges), an Aadhaar/PAN/Voter/Driving License, a selfie/blank/random object/receipt, or the BACK side of the ID card (address/blood group/parent phone only).',
+      'Read "cardRollNumber" exactly as shown on the card (e.g. "O220486", or null if unreadable).',
+      'Read "cardStudentName" exactly as shown on the card (or null if unreadable).',
       'Respond ONLY with strict JSON matching:',
-      '{"isValid": boolean, "sideDetected": "front" | "back" | "other", "reason": string}',
+      '{"isValid": boolean, "sideDetected": "front" | "back" | "other", "cardRollNumber": string | null, "cardStudentName": string | null, "reason": string}',
       'Keep reason empty string "" when isValid is true; otherwise give one short, clear sentence telling the user what to upload.',
-    ].join('\n');
+    ].filter(Boolean).join('\n');
   }
 
   if (side === 'back') {
@@ -73,13 +225,14 @@ function buildPrompt(side, expectedRollNumber) {
       'You may be given TWO views of the SAME photo: (1) original high-resolution photo, and (2) a sharpened, contrast-enhanced version to help you read blurry, dim, shadowed, or ballpoint-pen handwritten digits.',
       'First verify if this is genuinely the BACK side of an RGUKT student ID card (address, blood group, DOB, father/parent name, emergency/parent phone, or RGUKT return instructions).',
       'Reject if it is: the FRONT side (student photo/branch/identity header), a non-RGUKT college ID, an Aadhaar/PAN/Voter/License card, or a selfie/blank/random object/receipt.',
+      'Also read "cardRollNumber" if an RGUKT roll/ID number is visible anywhere on the back side (otherwise null). Do NOT copy any expected ID if it is not actually on the card.',
       'Second, read the PARENT / FATHER / MOTHER / GUARDIAN 10-digit Indian mobile number (starts with 6, 7, 8, or 9). Do NOT read the student roll number, PIN code, DOB, or college/office landline.',
-      'Inspect every SINGLE digit from left to right VERY carefully — double-check commonly confused pairs: 0 vs 6 vs 8 vs 9, 1 vs 7, 2 vs 7, 3 vs 8, 4 vs 9, 5 vs 6.',
+      'Inspect every SINGLE digit from left to right VERY carefully and double-check commonly confused pairs: 0 vs 6 vs 8 vs 9, 1 vs 7, 2 vs 7, 3 vs 8, 4 vs 9, 5 vs 6.',
       'Cross-check both images if two images are provided so no digit is wrong, swapped, dropped, or misplaced.',
       'Write the exact 10 digits separated by single spaces in "digitsSpaced" (e.g. "9 8 4 8 0 1 2 3 4 5"), their count in "digitCount" (must be 10), and joined in "parentPhone" (e.g. "9848012345").',
       'If the photo is blurry/dim but you can still carefully determine all 10 digits, set "confidence": "medium" and return them. ONLY return "parentPhone": null if one or more digits are genuinely completely unreadable or cut off.',
       'Respond ONLY with strict JSON matching:',
-      '{"isValid": boolean, "sideDetected": "back" | "front" | "other", "digitsSpaced": string | null, "digitCount": number, "parentPhone": string | null, "confidence": "high" | "medium" | "low", "reason": string}',
+      '{"isValid": boolean, "sideDetected": "back" | "front" | "other", "cardRollNumber": string | null, "digitsSpaced": string | null, "digitCount": number, "parentPhone": string | null, "confidence": "high" | "medium" | "low", "reason": string}',
       'Keep reason empty string "" when isValid is true; otherwise give one short, clear sentence.',
     ].join('\n');
   }
@@ -320,7 +473,13 @@ async function callGeminiModel({ model, apiKey, images, prompt, side }) {
   return { ok: true, json, model };
 }
 
-async function analyzeDocumentImage({ dataUrl, enhancedDataUrl = '', side, expectedRollNumber = '' }) {
+async function analyzeDocumentImage({
+  dataUrl,
+  enhancedDataUrl = '',
+  side,
+  expectedRollNumber = '',
+  expectedFullName = '',
+}) {
   if (!isGeminiConfigured()) {
     return { configured: false, available: false };
   }
@@ -330,11 +489,10 @@ async function analyzeDocumentImage({ dataUrl, enhancedDataUrl = '', side, expec
     return { configured: true, available: false, errorCode: 'INVALID_IMAGE' };
   }
   const parsedEnhanced = enhancedDataUrl ? parseDataUrl(enhancedDataUrl) : null;
-  const images =
-    parsedEnhanced && side !== 'front' ? [parsedImg, parsedEnhanced] : [parsedImg];
+  const images = parsedEnhanced ? [parsedImg, parsedEnhanced] : [parsedImg];
 
   const apiKey = getApiKey();
-  const prompt = buildPrompt(side, expectedRollNumber);
+  const prompt = buildPrompt(side, expectedRollNumber, expectedFullName);
   const tried = new Set();
   const initialModels = buildModelCandidates();
 
@@ -443,6 +601,33 @@ async function analyzeDocumentImage({ dataUrl, enhancedDataUrl = '', side, expec
     };
   }
 
+  const cardRollNumber = normalizeRollId(json.cardRollNumber) || null;
+  const cardStudentName = String(json.cardStudentName || '').trim() || null;
+  const identityCheck = checkCardIdentityMatch({
+    side,
+    expectedRollNumber,
+    expectedFullName,
+    cardRollNumber,
+    cardStudentName,
+  });
+
+  if (!identityCheck.matched) {
+    return {
+      configured: true,
+      available: true,
+      source: 'gemini',
+      model,
+      isValid: false,
+      identityMatched: false,
+      cardRollNumber,
+      cardStudentName,
+      reason: identityCheck.reason,
+      parentPhones: [],
+      undertakingPhones: [],
+      needsManualPhone: false,
+    };
+  }
+
   if (side === 'front') {
     return {
       configured: true,
@@ -450,6 +635,9 @@ async function analyzeDocumentImage({ dataUrl, enhancedDataUrl = '', side, expec
       source: 'gemini',
       model,
       isValid: true,
+      identityMatched: true,
+      cardRollNumber,
+      cardStudentName,
       reason: '',
       parentPhones: [],
       undertakingPhones: [],
@@ -512,6 +700,9 @@ async function analyzeDocumentImage({ dataUrl, enhancedDataUrl = '', side, expec
     source: 'gemini',
     model,
     isValid: true,
+    identityMatched: true,
+    cardRollNumber,
+    cardStudentName,
     reason: '',
     parentPhones: verifiedPhone ? [verifiedPhone] : [],
     undertakingPhones: [],
@@ -524,6 +715,10 @@ module.exports = {
   isGeminiConfigured,
   analyzeDocumentImage,
   extractConsistentBackPhone,
+  checkCardIdentityMatch,
+  normalizeRollId,
+  rollsMatch,
+  namesMatch,
   normalizeIndianMobile,
   normalizePhoneArray,
 };

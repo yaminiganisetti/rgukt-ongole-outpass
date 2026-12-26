@@ -28,7 +28,9 @@ import { compressIdCardImage, estimateDataUrlKB } from '../lib/imageUtils';
 import {
   areImagesLikelySame,
   formatPhoneDisplay,
+  namesMatch,
   normalizePhoneList,
+  rollsMatch,
 } from '../lib/phoneOcr';
 import { scanIdCardSmart, scanUndertakingSmart } from '../lib/documentScanner';
 import { CameraCaptureModal } from '../components/ui/CameraCaptureModal';
@@ -92,6 +94,8 @@ export function LoginPage() {
   const [idCardBack, setIdCardBack] = useState('');
   const [undertakingLetter, setUndertakingLetter] = useState('');
   const [idBackPhones, setIdBackPhones] = useState([]);
+  const [verifiedFrontMeta, setVerifiedFrontMeta] = useState(null);
+  const [verifiedBackMeta, setVerifiedBackMeta] = useState(null);
   const [undertakingPhones, setUndertakingPhones] = useState([]);
   const [scanningDoc, setScanningDoc] = useState(null);
   const [cameraField, setCameraField] = useState(null); // 'front' | 'back' | 'undertaking' | null
@@ -185,6 +189,13 @@ export function LoginPage() {
       setCompressingDoc(null);
 
       if (field === 'front' || field === 'back') {
+        const expectedRoll = registerForm.getValues('rollNumber')?.trim().toUpperCase() || '';
+        const expectedName = registerForm.getValues('fullName')?.trim() || '';
+        if (!expectedName || !expectedRoll) {
+          setDocError('Enter your Full Name and College ID before uploading your ID card.');
+          return;
+        }
+
         // Prevent uploading the same photo for both Front and Back
         const otherSideUrl = field === 'front' ? idCardBack : idCardFront;
         if (otherSideUrl && (await areImagesLikelySame(dataUrl, otherSideUrl))) {
@@ -196,28 +207,34 @@ export function LoginPage() {
           return;
         }
 
-        // Strictly verify this is a real college ID card before accepting it
+        // Strictly verify this is the student's own RGUKT college ID card before accepting it
         setScanningDoc(field);
         try {
-          const expectedRoll = registerForm.getValues('rollNumber')?.trim() || '';
-          const result = await scanIdCardSmart(file, dataUrl, field, expectedRoll);
+          const result = await scanIdCardSmart(file, dataUrl, field, expectedRoll, expectedName);
 
           if (!result.isValid) {
             if (field === 'front') {
               setIdCardFront('');
+              setVerifiedFrontMeta(null);
             } else {
               setIdCardBack('');
               setIdBackPhones([]);
+              setVerifiedBackMeta(null);
             }
-            setDocError(result.reason || 'Please upload a valid college ID card photo.');
+            setDocError(result.reason || 'Please upload a valid photo of your own RGUKT ID card.');
             return;
           }
 
           if (field === 'front') {
             setIdCardFront(dataUrl);
+            setVerifiedFrontMeta({
+              rollNumber: result.cardRollNumber || '',
+              fullName: result.cardStudentName || '',
+            });
           } else if (!result.parentPhones?.length) {
             setIdCardBack('');
             setIdBackPhones([]);
+            setVerifiedBackMeta(null);
             registerForm.setValue('emergencyContact', '', { shouldValidate: false });
             setDocError(
               'Could not read Parent Phone clearly from ID Back. Upload a clearer, close-up, well-lit photo.'
@@ -226,14 +243,20 @@ export function LoginPage() {
           } else {
             setIdCardBack(dataUrl);
             setIdBackPhones(result.parentPhones);
+            setVerifiedBackMeta({
+              rollNumber: result.cardRollNumber || '',
+              fullName: result.cardStudentName || '',
+            });
             registerForm.setValue('emergencyContact', result.parentPhones[0], { shouldValidate: true });
           }
         } catch {
           if (field === 'front') {
             setIdCardFront('');
+            setVerifiedFrontMeta(null);
           } else {
             setIdCardBack('');
             setIdBackPhones([]);
+            setVerifiedBackMeta(null);
           }
           setDocError('Could not verify ID card photo. Please upload a clearer photo.');
         } finally {
@@ -309,6 +332,26 @@ export function LoginPage() {
     }
     if (await areImagesLikelySame(idCardFront, idCardBack)) {
       setDocError('ID Front and ID Back cannot be the same photo. Please upload both sides.');
+      return;
+    }
+    const submittedRoll = values.rollNumber.trim().toUpperCase();
+    const submittedName = values.fullName.trim();
+    if (verifiedFrontMeta?.rollNumber && !rollsMatch(submittedRoll, verifiedFrontMeta.rollNumber)) {
+      setDocError(
+        `ID card number (${verifiedFrontMeta.rollNumber}) does not match your entered College ID (${submittedRoll}). Upload only your own ID card.`
+      );
+      return;
+    }
+    if (verifiedFrontMeta?.fullName && !namesMatch(submittedName, verifiedFrontMeta.fullName)) {
+      setDocError(
+        `ID card name (${verifiedFrontMeta.fullName}) does not match your entered Full Name (${submittedName}). Upload only your own ID card.`
+      );
+      return;
+    }
+    if (verifiedBackMeta?.rollNumber && !rollsMatch(submittedRoll, verifiedBackMeta.rollNumber)) {
+      setDocError(
+        `ID Back number (${verifiedBackMeta.rollNumber}) does not match your entered College ID (${submittedRoll}). Upload only your own ID card.`
+      );
       return;
     }
     if (idBackPhones.length === 0) {
@@ -846,7 +889,10 @@ export function LoginPage() {
                         label: 'ID Front',
                         value: idCardFront,
                         icon: IdCard,
-                        clear: () => setIdCardFront(''),
+                        clear: () => {
+                          setIdCardFront('');
+                          setVerifiedFrontMeta(null);
+                        },
                       },
                       {
                         key: 'back',
@@ -856,6 +902,7 @@ export function LoginPage() {
                         clear: () => {
                           setIdCardBack('');
                           setIdBackPhones([]);
+                          setVerifiedBackMeta(null);
                           setDocNotice('');
                           registerForm.setValue('emergencyContact', '', { shouldValidate: false });
                         },
@@ -923,7 +970,18 @@ export function LoginPage() {
                                 <button
                                   type="button"
                                   disabled={anyDocBusy}
-                                  onClick={() => setCameraField(doc.key)}
+                                  onClick={() => {
+                                    if (doc.key === 'front' || doc.key === 'back') {
+                                      const expectedRoll = registerForm.getValues('rollNumber')?.trim() || '';
+                                      const expectedName = registerForm.getValues('fullName')?.trim() || '';
+                                      if (!expectedName || !expectedRoll) {
+                                        setDocError('Enter your Full Name and College ID before uploading your ID card.');
+                                        return;
+                                      }
+                                    }
+                                    setDocError('');
+                                    setCameraField(doc.key);
+                                  }}
                                   className="inline-flex items-center justify-center gap-1 rounded-md border border-brand-200 bg-brand-50/70 px-1.5 py-1.5 text-[10px] font-semibold text-brand-800 hover:bg-brand-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                                 >
                                   <Camera className="h-3 w-3 shrink-0" />
@@ -932,7 +990,18 @@ export function LoginPage() {
                                 <button
                                   type="button"
                                   disabled={anyDocBusy}
-                                  onClick={() => fileInputRefs.current[doc.key]?.click()}
+                                  onClick={() => {
+                                    if (doc.key === 'front' || doc.key === 'back') {
+                                      const expectedRoll = registerForm.getValues('rollNumber')?.trim() || '';
+                                      const expectedName = registerForm.getValues('fullName')?.trim() || '';
+                                      if (!expectedName || !expectedRoll) {
+                                        setDocError('Enter your Full Name and College ID before uploading your ID card.');
+                                        return;
+                                      }
+                                    }
+                                    setDocError('');
+                                    fileInputRefs.current[doc.key]?.click();
+                                  }}
                                   className="inline-flex items-center justify-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                                 >
                                   <Upload className="h-3 w-3 shrink-0" />

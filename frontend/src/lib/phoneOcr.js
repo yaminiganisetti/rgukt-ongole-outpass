@@ -1063,7 +1063,101 @@ const BLOOD_GROUP_REGEX = /\b(A|B|AB|O)\s*[+\-\u2212]\b/;
 const RGUKT_ROLL_REGEX = /\b[osrnb0][0123][0-9o][0-9o]{3,5}\b/i;
 
 function normalizeRollLike(str) {
-  return String(str || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const clean = String(str || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (clean.length < 4) return '';
+  if (/^0\d{5,7}$/.test(clean)) return `O${clean.slice(1)}`;
+  return clean;
+}
+
+export function rollsMatch(expectedRoll, cardRoll) {
+  const exp = normalizeRollLike(expectedRoll);
+  const card = normalizeRollLike(cardRoll);
+  if (!exp || !card) return false;
+  if (exp === card) return true;
+  return exp.replace(/0/g, 'O') === card.replace(/0/g, 'O');
+}
+
+function levenshtein(a, b) {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  let prev = Array.from({ length: n + 1 }, (_, i) => i);
+  for (let i = 1; i <= m; i += 1) {
+    const curr = [i];
+    for (let j = 1; j <= n; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    prev = curr;
+  }
+  return prev[n];
+}
+
+function nameTokens(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 2 && !['mr', 'ms', 'mrs', 'kumari', 'sri', 'smt', 'miss', 'name', 'student'].includes(t));
+}
+
+function nameInitials(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length === 1);
+}
+
+function tokensClose(a, b) {
+  if (a === b) return true;
+  const minLen = Math.min(a.length, b.length);
+  if (minLen >= 4 && levenshtein(a, b) <= 1) return true;
+  if (minLen >= 7 && levenshtein(a, b) <= 2) return true;
+  return false;
+}
+
+export function namesMatch(expectedName, cardName) {
+  const expTokens = nameTokens(expectedName);
+  const cardTokens = nameTokens(cardName);
+  if (expTokens.length === 0 || cardTokens.length === 0) return true;
+
+  let matchedExp = 0;
+  for (const et of expTokens) {
+    if (cardTokens.some((ct) => tokensClose(et, ct))) matchedExp += 1;
+  }
+  let matchedCard = 0;
+  for (const ct of cardTokens) {
+    if (expTokens.some((et) => tokensClose(et, ct))) matchedCard += 1;
+  }
+  if (matchedExp >= 2 || matchedCard >= 2) return true;
+
+  if (matchedExp === 1 && matchedCard === 1) {
+    const expInit = nameInitials(expectedName);
+    const cardInit = nameInitials(cardName);
+    const hasInitialBridge =
+      expInit.some((ch) => cardTokens.some((ct) => ct.startsWith(ch))) ||
+      cardInit.some((ch) => expTokens.some((et) => et.startsWith(ch))) ||
+      expTokens.length === 1 ||
+      cardTokens.length === 1;
+    if (hasInitialBridge) return true;
+  }
+  return false;
+}
+
+function extractDetectedRollsFromText(text) {
+  const matches = String(text || '').toUpperCase().match(/\b[OSRNB0][0123][0-9O][0-9O]{3,5}\b/g) || [];
+  const seen = new Set();
+  const out = [];
+  for (const m of matches) {
+    const norm = normalizeRollLike(m);
+    if (norm && !seen.has(norm)) {
+      seen.add(norm);
+      out.push(norm);
+    }
+  }
+  return out;
 }
 
 function rollMatchesText(expectedRoll, text) {
@@ -1081,7 +1175,7 @@ function rollMatchesText(expectedRoll, text) {
  * Verifies whether extracted OCR text looks like a real RGUKT ID card side
  * (accepts ALL RGUKT campuses & card formats: Ongole, Nuzvid, RK Valley, Srikakulam, Basar;
  * PUC, B.Tech, M.Tech, old/new horizontal/vertical layouts).
- * Rejects non-RGUKT college IDs, selfies, blank images, govt IDs, and swapped Front/Back uploads.
+ * When expectedRollNumber is provided, also rejects cards showing a different RGUKT ID.
  */
 export function verifyIdCardText(rawText, side = 'front', expectedRollNumber = '') {
   const text = normalizeTextForPhoneScan(rawText).trim();
@@ -1173,6 +1267,18 @@ export function verifyIdCardText(rawText, side = 'front', expectedRollNumber = '
       };
     }
 
+    // Reject if the student entered a College ID and the Front card shows a different RGUKT ID
+    const cleanExpRoll = normalizeRollLike(expectedRollNumber);
+    if (cleanExpRoll.length >= 5) {
+      const detectedRolls = extractDetectedRollsFromText(text);
+      if (!hasExpectedRoll && detectedRolls.length > 0) {
+        return {
+          isValid: false,
+          reason: `ID card number (${detectedRolls[0]}) does not match your entered College ID (${cleanExpRoll}). Upload only your own ID card.`,
+        };
+      }
+    }
+
     return { isValid: true, reason: '' };
   }
 
@@ -1205,6 +1311,17 @@ export function verifyIdCardText(rawText, side = 'front', expectedRollNumber = '
       isValid: false,
       reason: 'This is not a valid RGUKT ID card Back photo. Upload a clear RGUKT ID Back.',
     };
+  }
+
+  const cleanExpRollBack = normalizeRollLike(expectedRollNumber);
+  if (cleanExpRollBack.length >= 5) {
+    const detectedRolls = extractDetectedRollsFromText(text);
+    if (!rollMatchesText(cleanExpRollBack, text) && detectedRolls.length > 0) {
+      return {
+        isValid: false,
+        reason: `ID Back number (${detectedRolls[0]}) does not match your entered College ID (${cleanExpRollBack}). Upload only your own ID card.`,
+      };
+    }
   }
 
   return { isValid: true, reason: '' };
