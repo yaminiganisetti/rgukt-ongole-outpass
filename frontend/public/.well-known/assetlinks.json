@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "in.ac.rguktong.campuspass",
+      "sha256_cert_fingerprints": [
+        "A7:BA:E8:15:BF:CC:01:71:06:8C:03:21:65:3A:88:76:EF:2D:28:95:7B:3B:08:EE:A0:17:EA:50:A5:D7:96:3A"
+      ]
+    }
+  }
+]
