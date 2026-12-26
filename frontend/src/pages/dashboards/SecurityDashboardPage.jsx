@@ -54,8 +54,8 @@ export function SecurityDashboardPage() {
           <Spinner size="lg" />
         </div>
       ) : data ? (
-        <div className="space-y-6">
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
             <StatCard label="Active" value={summary.activePasses} icon={QrCode} />
             <StatCard label="Outside" value={summary.studentsOutside} icon={MapPin} />
             <StatCard label="Exits Today" value={summary.todayExits} icon={LogOut} />
@@ -68,9 +68,9 @@ export function SecurityDashboardPage() {
             />
           </div>
 
-          <section className="card-panel p-6">
-            <div className="flex items-center justify-between gap-2 mb-4">
-              <h2 className="text-base font-semibold text-slate-900">Recent Movements</h2>
+          <section className="card-panel p-5">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <h2 className="text-sm font-semibold text-slate-900">Recent Movements</h2>
               <Link
                 to="/security/movements"
                 className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:underline"
@@ -85,13 +85,13 @@ export function SecurityDashboardPage() {
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
-                  <thead className="text-xs uppercase text-surface-muted border-b border-surface-border">
+                  <thead className="text-[11px] uppercase tracking-wide text-surface-muted border-b border-surface-border">
                     <tr>
-                      <th className="py-2.5 pr-4 font-medium">Time</th>
-                      <th className="py-2.5 pr-4 font-medium">Student</th>
-                      <th className="py-2.5 pr-4 font-medium">Gate</th>
-                      <th className="py-2.5 pr-4 font-medium">Type</th>
-                      <th className="py-2.5 font-medium">Result</th>
+                      <th className="py-2 pr-4 font-medium">Time</th>
+                      <th className="py-2 pr-4 font-medium">Student</th>
+                      <th className="py-2 pr-4 font-medium">Gate</th>
+                      <th className="py-2 pr-4 font-medium">Type</th>
+                      <th className="py-2 font-medium">Result</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-surface-border">

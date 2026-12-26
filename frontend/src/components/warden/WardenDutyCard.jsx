@@ -244,7 +244,7 @@ export function WardenDutyCard({ onStatusChange }) {
         <div className="space-y-1.5 min-w-0">
           <div className="flex flex-wrap items-center gap-2.5">
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ring-1 ring-inset ${
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-bold ring-1 ring-inset ${
                 isOn
                   ? 'bg-emerald-50 text-emerald-800 ring-emerald-200'
                   : 'bg-slate-100 text-slate-700 ring-slate-200'

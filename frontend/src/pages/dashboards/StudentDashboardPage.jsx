@@ -49,7 +49,7 @@ export function StudentDashboardPage() {
       subtitle={
         student
           ? `${student.rollNumber} · ${student.departmentName} (${student.academicYear})`
-          : 'Your campus outpass overview'
+          : undefined
       }
       actions={
         <Link to="/student/apply" className="btn-primary py-1.5 px-3 text-xs sm:text-sm">
@@ -60,7 +60,7 @@ export function StudentDashboardPage() {
       }
     >
       {error && (
-        <Alert tone="error" className="mb-6">
+        <Alert tone="error" className="mb-5">
           {error}
         </Alert>
       )}
@@ -70,12 +70,12 @@ export function StudentDashboardPage() {
           <Spinner size="lg" />
         </div>
       ) : data ? (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-            <StatCard label="Total Requests" value={summary.totalRequests} icon={FileText} />
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            <StatCard label="Total" value={summary.totalRequests} icon={FileText} />
             <StatCard label="Pending" value={summary.pendingRequests} icon={Clock} tone="warning" />
             <StatCard label="Approved" value={summary.approvedRequests} icon={CheckCircle2} />
-            <StatCard label="Active Passes" value={summary.activeOutpasses} icon={MapPin} />
+            <StatCard label="Active" value={summary.activeOutpasses} icon={MapPin} />
             <StatCard
               label="Completed"
               value={summary.completedOutpasses}
@@ -84,23 +84,15 @@ export function StudentDashboardPage() {
             />
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <section className="card-panel p-6 space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <section className="card-panel p-5 space-y-4">
               <div className="flex items-center justify-between">
-                <h2 className="text-base font-semibold text-slate-900">Resident profile</h2>
+                <h2 className="text-sm font-semibold text-slate-900">Status</h2>
                 <Badge tone={student.isOutsideCampus ? 'info' : 'success'}>
                   {student.isOutsideCampus ? 'Outside Campus' : 'On Campus'}
                 </Badge>
               </div>
               <dl className="space-y-2.5 text-sm">
-                <div className="flex justify-between gap-2">
-                  <dt className="text-surface-muted">Full name</dt>
-                  <dd className="font-medium text-slate-900 text-right">{student.fullName}</dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-surface-muted">Roll number</dt>
-                  <dd className="font-medium text-slate-900">{student.rollNumber}</dd>
-                </div>
                 <div className="flex justify-between gap-2">
                   <dt className="text-surface-muted">Hostel</dt>
                   <dd className="font-medium text-slate-900">
@@ -112,7 +104,7 @@ export function StudentDashboardPage() {
                 <div className="flex justify-between gap-2">
                   <dt className="text-surface-muted">Curfew</dt>
                   <dd className="font-medium text-slate-900">
-                    {student.hostelBlock?.curfewTime || '-'} IST
+                    {student.hostelBlock?.curfewTime || '-'}
                   </dd>
                 </div>
                 <div className="flex justify-between gap-2">
@@ -129,19 +121,19 @@ export function StudentDashboardPage() {
                 </div>
               </dl>
 
-              <div className="pt-4 border-t border-surface-border flex gap-2">
-                <Link to="/student/profile" className="btn-secondary py-2 text-xs flex-1">
-                  My Profile
+              <div className="pt-3 border-t border-surface-border flex gap-2">
+                <Link to="/student/profile" className="btn-secondary py-1.5 text-xs flex-1">
+                  Profile
                 </Link>
-                <Link to="/student/active-pass" className="btn-secondary py-2 text-xs flex-1">
+                <Link to="/student/active-pass" className="btn-secondary py-1.5 text-xs flex-1">
                   Active Pass
                 </Link>
               </div>
             </section>
 
-            <section className="card-panel p-6 lg:col-span-2">
-              <div className="flex items-center justify-between mb-4 gap-2">
-                <h2 className="text-base font-semibold text-slate-900">Recent Applications</h2>
+            <section className="card-panel p-5 lg:col-span-2">
+              <div className="flex items-center justify-between mb-3 gap-2">
+                <h2 className="text-sm font-semibold text-slate-900">Recent Applications</h2>
                 <Link
                   to="/student/applications"
                   className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:underline whitespace-nowrap"
@@ -156,13 +148,13 @@ export function StudentDashboardPage() {
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm text-left">
-                    <thead className="text-xs uppercase text-surface-muted border-b border-surface-border">
+                    <thead className="text-[11px] uppercase tracking-wide text-surface-muted border-b border-surface-border">
                       <tr>
-                        <th className="py-2.5 pr-4 font-medium">Reference</th>
-                        <th className="py-2.5 pr-4 font-medium">Category</th>
-                        <th className="py-2.5 pr-4 font-medium">Destination</th>
-                        <th className="py-2.5 pr-4 font-medium">Departure (IST)</th>
-                        <th className="py-2.5 font-medium">Status</th>
+                        <th className="py-2 pr-4 font-medium">Ref</th>
+                        <th className="py-2 pr-4 font-medium">Category</th>
+                        <th className="py-2 pr-4 font-medium">Destination</th>
+                        <th className="py-2 pr-4 font-medium">Departure</th>
+                        <th className="py-2 font-medium">Status</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-surface-border">

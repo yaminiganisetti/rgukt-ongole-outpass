@@ -1056,7 +1056,7 @@ export function LoginPage() {
                           {idBackPhones.map((num) => (
                             <span
                               key={`id-${num}`}
-                              className="inline-flex items-center gap-1 rounded-full bg-white border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 tabular-nums"
+                              className="inline-flex items-center gap-1 rounded-md bg-white border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 tabular-nums"
                             >
                               <Phone className="h-3 w-3" />
                               {formatPhoneDisplay(num)}
@@ -1073,7 +1073,7 @@ export function LoginPage() {
                           {undertakingPhones.map((num) => (
                             <span
                               key={`und-${num}`}
-                              className="inline-flex items-center gap-1 rounded-full bg-white border border-brand-200 px-2.5 py-0.5 text-[11px] font-semibold text-brand-800 tabular-nums"
+                              className="inline-flex items-center gap-1 rounded-md bg-white border border-brand-200 px-2.5 py-0.5 text-[11px] font-semibold text-brand-800 tabular-nums"
                             >
                               <Phone className="h-3 w-3" />
                               {formatPhoneDisplay(num)}

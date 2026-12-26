@@ -1,5 +1,3 @@
-import { ShieldCheck } from 'lucide-react';
-
 export function BrandLogo({ inverted = false, compact = false }) {
   return (
     <div className="flex items-center gap-2.5 select-none">
@@ -40,8 +38,8 @@ const TONE_CLASSES = {
   neutral: 'bg-slate-100 text-slate-700 ring-slate-200',
   info: 'bg-brand-50 text-brand-800 ring-brand-200',
   warning: 'bg-amber-50 text-amber-800 ring-amber-200',
-  success: 'bg-brand-700 text-white ring-brand-800',
-  danger: 'bg-red-50 text-red-900 ring-red-300',
+  success: 'bg-emerald-50 text-emerald-800 ring-emerald-200',
+  danger: 'bg-red-50 text-red-800 ring-red-200',
 };
 
 export function Badge({ tone = 'neutral', children, className = '' }) {
@@ -78,19 +76,19 @@ export function StatCard({ label, value, icon: Icon, hint, tone = 'default' }) {
   const iconTone = {
     default: 'bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-100',
     warning: 'bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200',
-    danger: 'bg-brand-700 text-white',
-    neutral: 'bg-slate-100 text-slate-700',
+    danger: 'bg-red-50 text-red-700 ring-1 ring-inset ring-red-200',
+    neutral: 'bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-200',
   };
   return (
-    <div className="card-panel p-5 flex items-start justify-between gap-4 hover:border-brand-200 transition-colors">
+    <div className="card-panel p-4 flex items-center justify-between gap-3 hover:border-brand-200 transition-colors">
       <div className="min-w-0">
-        <p className="text-xs font-semibold uppercase tracking-wide text-surface-muted">{label}</p>
-        <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">{value ?? '-'}</p>
-        {hint && <p className="mt-1 text-xs text-surface-muted">{hint}</p>}
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-surface-muted truncate">{label}</p>
+        <p className="mt-1 text-2xl font-bold tracking-tight text-slate-900 tabular-nums leading-none">{value ?? '-'}</p>
+        {hint && <p className="mt-1 text-[11px] text-surface-muted truncate">{hint}</p>}
       </div>
       {Icon && (
-        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${iconTone[tone] || iconTone.default}`}>
-          <Icon className="h-5 w-5" strokeWidth={1.9} />
+        <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${iconTone[tone] || iconTone.default}`}>
+          <Icon className="h-[18px] w-[18px]" strokeWidth={1.9} />
         </div>
       )}
     </div>
@@ -99,9 +97,9 @@ export function StatCard({ label, value, icon: Icon, hint, tone = 'default' }) {
 
 export function EmptyState({ icon: Icon, title, description }) {
   return (
-    <div className="flex flex-col items-center justify-center py-10 px-4 text-center">
+    <div className="flex flex-col items-center justify-center py-9 px-4 text-center">
       {Icon && (
-        <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-brand-50 text-brand-700">
+        <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-lg bg-brand-50 text-brand-700">
           <Icon className="h-5 w-5" />
         </div>
       )}

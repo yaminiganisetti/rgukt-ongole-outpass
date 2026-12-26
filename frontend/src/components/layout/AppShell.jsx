@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { formatRoleLabel, getRoleHomePath } from '../../lib/format';
-import { BrandLogo, Badge } from '../ui/Primitives';
+import { BrandLogo } from '../ui/Primitives';
 
 function getNavItems(role) {
   const home = getRoleHomePath(role);
@@ -201,7 +201,7 @@ export function AppShell({ title, subtitle, actions, children }) {
       )}
 
       <div className="flex-1 flex flex-col lg:pl-64 min-w-0">
-        <header className="sticky top-0 z-20 h-16 bg-white border-t-[3px] border-t-brand-700 border-b border-surface-border px-4 sm:px-6 flex items-center justify-between gap-4 shadow-sm">
+        <header className="sticky top-0 z-20 h-14 bg-white border-t-[3px] border-t-brand-700 border-b border-surface-border px-4 sm:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -212,29 +212,26 @@ export function AppShell({ title, subtitle, actions, children }) {
               <Menu className="h-5 w-5" />
             </button>
             <div className="min-w-0">
-              <h1 className="text-base sm:text-lg font-semibold text-slate-900 truncate">{title}</h1>
+              <h1 className="text-base sm:text-lg font-semibold text-slate-900 truncate leading-tight">{title}</h1>
               {subtitle && (
                 <p className="hidden sm:block text-xs text-surface-muted truncate">{subtitle}</p>
               )}
             </div>
           </div>
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {actions}
-            <Badge tone="success" className="hidden md:inline-flex">
-              {formatRoleLabel(user?.role)}
-            </Badge>
             <button
               type="button"
               onClick={handleLogout}
-              className="btn-secondary py-1.5 px-3 text-xs sm:text-sm"
+              className="lg:hidden btn-secondary py-1.5 px-2.5 text-xs"
+              aria-label="Sign out"
             >
               <LogOut className="h-4 w-4" />
-              <span className="hidden sm:inline">Sign out</span>
             </button>
           </div>
         </header>
 
-        <main className="flex-1 px-4 sm:px-6 py-6 pb-24 lg:pb-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 px-4 sm:px-6 py-5 pb-24 lg:pb-8 max-w-7xl w-full mx-auto">
           {children}
         </main>
 

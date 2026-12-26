@@ -77,10 +77,10 @@ export function WardenDashboardPage() {
           <Spinner size="lg" />
         </div>
       ) : data ? (
-        <div className="space-y-6">
+        <div className="space-y-5">
           <WardenDutyCard onStatusChange={handleDutyChange} />
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             <StatCard label="Students" value={summary.totalStudents} icon={Users} />
             <Link to="/warden/pending" className="block hover:opacity-95 transition-opacity">
               <StatCard label="Pending" value={summary.pendingApprovals} icon={Clock} tone="warning" />
@@ -109,9 +109,9 @@ export function WardenDashboardPage() {
             </Link>
           </div>
 
-          <section className="card-panel p-6">
-            <div className="flex items-center justify-between gap-2 mb-4">
-              <h2 className="text-base font-semibold text-slate-900">Recent Requests</h2>
+          <section className="card-panel p-5">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <h2 className="text-sm font-semibold text-slate-900">Recent Requests</h2>
               <Link
                 to="/warden/pending"
                 className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:underline"
@@ -135,15 +135,15 @@ export function WardenDashboardPage() {
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
-                  <thead className="text-xs uppercase text-surface-muted border-b border-surface-border">
+                  <thead className="text-[11px] uppercase tracking-wide text-surface-muted border-b border-surface-border">
                     <tr>
-                      <th className="py-2.5 pr-4 font-medium">Ref</th>
-                      <th className="py-2.5 pr-4 font-medium">Student</th>
-                      <th className="py-2.5 pr-4 font-medium">Hostel</th>
-                      <th className="py-2.5 pr-4 font-medium">Category</th>
-                      <th className="py-2.5 pr-4 font-medium">Destination</th>
-                      <th className="py-2.5 pr-4 font-medium">Departure</th>
-                      <th className="py-2.5 font-medium">Status</th>
+                      <th className="py-2 pr-4 font-medium">Ref</th>
+                      <th className="py-2 pr-4 font-medium">Student</th>
+                      <th className="py-2 pr-4 font-medium">Hostel</th>
+                      <th className="py-2 pr-4 font-medium">Category</th>
+                      <th className="py-2 pr-4 font-medium">Destination</th>
+                      <th className="py-2 pr-4 font-medium">Departure</th>
+                      <th className="py-2 font-medium">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-surface-border">
