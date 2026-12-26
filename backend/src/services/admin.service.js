@@ -5,6 +5,7 @@ const { env } = require('../config/env');
 const {
   findAuthorizedWardenByEmail,
   findAuthorizedWardenByName,
+  isCaretakerStaff,
 } = require('../config/authorizedWardens');
 const { STUDENT_ID_FULL_REGEX } = require('../validators/auth.validators');
 
@@ -77,13 +78,14 @@ function createAdminService(prisma, auditService) {
     if (
       payload.role === 'WARDEN' &&
       env.NODE_ENV !== 'test' &&
+      !isCaretakerStaff({ employeeCode: payload.employeeCode }) &&
       !findAuthorizedWardenByEmail(payload.email) &&
       !findAuthorizedWardenByName(payload.fullName)
     ) {
       throw new AppError(
         403,
         'UNAUTHORIZED_WARDEN',
-        'Only the 3 official warden accounts (boyswarden, girlswarden, dsw @rguktong.ac.in) are allowed.'
+        'Use an official warden/DSW email (boyswarden, girlswarden, dsw @rguktong.ac.in) or a caretaker employee code starting with CT-.'
       );
     }
 

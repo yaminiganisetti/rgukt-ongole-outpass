@@ -485,7 +485,7 @@ export function LoginPage() {
                 <h2 className="text-xl font-bold text-slate-900 tracking-tight">
                   {isStaffRegisterMode
                     ? selectedRole === 'WARDEN'
-                      ? 'Create Warden Account'
+                      ? 'Create Caretaker Account'
                       : 'Create Security Account'
                     : 'Create Account'}
                 </h2>
@@ -681,7 +681,9 @@ export function LoginPage() {
                   </div>
 
                   <p className="text-[11px] text-surface-muted">
-                    Requires Admin activation before first sign in.
+                    {selectedRole === 'WARDEN'
+                      ? 'Caretakers register with any email and phone number. Boys Warden, Girls Warden, and Dean use official emails. Requires Admin activation before first sign in.'
+                      : 'Requires Admin activation before first sign in.'}
                   </p>
 
                   <button

@@ -1,5 +1,7 @@
 // Official shared RGUKT Ongole Warden & Student Welfare accounts.
-// Only these 3 accounts are permitted to hold active WARDEN access or sign in.
+// Boys Warden, Girls Warden, and Dean/DSW use these 3 official emails.
+// Caretakers do not have official emails: they self-register (employeeCode CT-*)
+// with their own email and phone number, and sign in with either.
 
 const AUTHORIZED_WARDENS = Object.freeze([
   {
@@ -90,6 +92,14 @@ function isOnOfficialWardenRoster(fullName) {
   return ROSTER_NAME_INDEX.has(key);
 }
 
+function isCaretakerStaff(staff) {
+  return String(staff?.employeeCode || '').toUpperCase().startsWith('CT-');
+}
+
+function isOfficialWardenEmail(email) {
+  return Boolean(findAuthorizedWardenByEmail(email));
+}
+
 function isAuthorizedWardenUser(user) {
   if (!user) return false;
   return Boolean(
@@ -104,5 +114,7 @@ module.exports = {
   findAuthorizedWardenByEmail,
   findAuthorizedWardenByName,
   isOnOfficialWardenRoster,
+  isCaretakerStaff,
+  isOfficialWardenEmail,
   isAuthorizedWardenUser,
 };

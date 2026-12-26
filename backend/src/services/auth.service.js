@@ -20,6 +20,7 @@ const {
 const {
   findAuthorizedWardenByEmail,
   findAuthorizedWardenByName,
+  isCaretakerStaff,
   isAuthorizedWardenUser,
 } = require('../config/authorizedWardens');
 
@@ -294,21 +295,27 @@ function createAuthService(prisma, auditService) {
       }
     }
 
-    if (user.role === 'WARDEN' && env.NODE_ENV !== 'test' && !isAuthorizedWardenUser(user)) {
-      await auditService.log({
-        actorUserId: user.id,
-        actorRole: user.role,
-        action: 'AUTH_LOGIN_UNAUTHORIZED_WARDEN',
-        entityType: 'USER',
-        entityId: user.id,
-        newValues: { fullName: user.fullName, email: user.email },
-        req,
-      });
-      throw new AppError(
-        403,
-        'UNAUTHORIZED_WARDEN',
-        'Access denied. Only officially allotted RGUKT Ongole wardens can sign in.'
-      );
+    if (user.role === 'WARDEN' && env.NODE_ENV !== 'test') {
+      const staffProfile = prisma.staff?.findUnique
+        ? await prisma.staff.findUnique({ where: { userId: user.id }, select: { employeeCode: true } })
+        : null;
+      const isCaretaker = isCaretakerStaff(staffProfile);
+      if (!isCaretaker && !isAuthorizedWardenUser(user)) {
+        await auditService.log({
+          actorUserId: user.id,
+          actorRole: user.role,
+          action: 'AUTH_LOGIN_UNAUTHORIZED_WARDEN',
+          entityType: 'USER',
+          entityId: user.id,
+          newValues: { fullName: user.fullName, email: user.email },
+          req,
+        });
+        throw new AppError(
+          403,
+          'UNAUTHORIZED_WARDEN',
+          'Access denied. Only registered caretakers and official RGUKT Ongole wardens/DSW can sign in.'
+        );
+      }
     }
 
     if (user.lockedUntil && user.lockedUntil > new Date()) {
@@ -755,29 +762,27 @@ function createAuthService(prisma, auditService) {
     const email = payload.email.trim().toLowerCase();
     const phone = payload.phone.replace(/[\s\-()]/g, '');
 
-    let authorizedWarden = null;
-    if (role === 'WARDEN' && env.NODE_ENV !== 'test') {
-      authorizedWarden =
-        findAuthorizedWardenByEmail(email) || findAuthorizedWardenByName(payload.fullName);
-      if (!authorizedWarden) {
-        throw new AppError(
-          403,
-          'UNAUTHORIZED_WARDEN',
-          'Warden accounts are restricted to the 3 official emails: boyswarden@rguktong.ac.in, girlswarden@rguktong.ac.in, and dsw@rguktong.ac.in.'
-        );
-      }
-    }
+    // Official wardens & DSW use the 3 shared emails (WRD-BOYS, WRD-GIRLS, DSW-01).
+    // Caretakers do not have official emails: they register with any email and phone number (CT-*).
+    const authorizedWarden =
+      role === 'WARDEN' ? findAuthorizedWardenByEmail(email) : null;
+    const isCaretakerSignup = role === 'WARDEN' && !authorizedWarden;
 
-    const autoPrefix = role === 'WARDEN' ? 'WRD' : 'SEC';
+    const autoPrefix = role === 'WARDEN' ? (isCaretakerSignup ? 'CT' : 'WRD') : 'SEC';
     const employeeCode = (
       authorizedWarden?.employeeCode ||
-      payload.employeeCode?.trim() ||
-      `${autoPrefix}-${crypto.randomInt(100000, 999999)}`
+      (isCaretakerSignup
+        ? `CT-${crypto.randomInt(100000, 999999)}`
+        : payload.employeeCode?.trim() || `${autoPrefix}-${crypto.randomInt(100000, 999999)}`)
     ).toUpperCase();
     const designation =
       authorizedWarden?.designation ||
       payload.designation?.trim() ||
-      (role === 'WARDEN' ? 'Hostel Warden' : 'Gate Security Officer');
+      (role === 'WARDEN'
+        ? isCaretakerSignup
+          ? 'Hostel Caretaker'
+          : 'Hostel Warden'
+        : 'Gate Security Officer');
 
     const [existingEmail, existingPhone, existingCode, hostel, gate, passwordHash] = await Promise.all([
       prisma.user.findUnique({ where: { email }, select: { id: true } }),
@@ -889,7 +894,9 @@ function createAuthService(prisma, auditService) {
     return {
       pendingApproval: true,
       user: created,
-      message: `Account submitted. An Admin must activate your ${role === 'WARDEN' ? 'Warden' : 'Security'} account before you can sign in.`,
+      message: isCaretakerSignup
+        ? 'Caretaker account submitted. An Admin must activate your account before you can sign in with your email or phone number.'
+        : `Account submitted. An Admin must activate your ${role === 'WARDEN' ? 'Warden' : 'Security'} account before you can sign in.`,
     };
   }
 
@@ -1105,12 +1112,21 @@ function createAuthService(prisma, auditService) {
     const userUpdate = {};
     if (payload.fullName !== undefined) {
       const nextName = payload.fullName.trim();
-      if (role === 'WARDEN' && env.NODE_ENV !== 'test' && !findAuthorizedWardenByName(nextName) && !findAuthorizedWardenByEmail(user.email)) {
-        throw new AppError(
-          403,
-          'UNAUTHORIZED_WARDEN',
-          'Warden account name must match the official RGUKT Ongole warden account.'
-        );
+      if (role === 'WARDEN' && env.NODE_ENV !== 'test') {
+        const staffProfile = prisma.staff?.findUnique
+          ? await prisma.staff.findUnique({ where: { userId }, select: { employeeCode: true } })
+          : null;
+        if (
+          !isCaretakerStaff(staffProfile) &&
+          !findAuthorizedWardenByName(nextName) &&
+          !findAuthorizedWardenByEmail(user.email)
+        ) {
+          throw new AppError(
+            403,
+            'UNAUTHORIZED_WARDEN',
+            'Warden account name must match the official RGUKT Ongole warden account.'
+          );
+        }
       }
       userUpdate.fullName = nextName;
     }
