@@ -115,22 +115,36 @@ const scanDocumentSchema = z.object({
   expectedFullName: z.string().trim().max(150).optional().or(z.literal('')),
 });
 
-const forgotPasswordSchema = z.object({ email: emailSchema });
+const forgotPasswordSchema = z
+  .object({
+    email: emailSchema.optional(),
+    identifier: z.string().trim().min(1, 'Enter your registered email or phone number').max(255).optional(),
+  })
+  .refine(
+    (data) => {
+      const raw = (data.identifier || data.email || '').trim();
+      if (!raw) return false;
+      if (raw.includes('@')) return z.string().email().safeParse(raw).success;
+      return PHONE_REGEX.test(raw.replace(/[\s\-()]/g, ''));
+    },
+    { message: 'Enter a valid registered email address or 10-digit phone number' }
+  );
 
 const resetPasswordSchema = z
   .object({
     token: z.string().trim().min(20, 'Reset token is required').max(256).optional(),
     email: emailSchema.optional(),
+    identifier: z.string().trim().min(1).max(255).optional(),
     otp: z
       .string()
       .trim()
-      .regex(/^\d{6}$/, 'Enter the 6-digit OTP sent to your email')
+      .regex(/^\d{6}$/, 'Enter the 6-digit OTP')
       .optional(),
     newPassword: passwordPolicy,
   })
   .refine(
-    (data) => Boolean(data.token || (data.email && data.otp)),
-    { message: 'Provide either a valid reset token or your registered email with the 6-digit OTP' }
+    (data) => Boolean(data.token || ((data.email || data.identifier) && data.otp)),
+    { message: 'Provide either a valid reset token or your registered email/phone with the 6-digit OTP' }
   );
 
 const changePasswordSchema = z.object({

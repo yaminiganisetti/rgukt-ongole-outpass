@@ -3,6 +3,7 @@ const { env } = require('../config/env');
 const logger = require('../config/logger');
 const { AppError } = require('../utils/errors');
 const { sendPasswordResetOtpEmail } = require('../utils/email');
+const { sendPasswordResetOtpSms } = require('../utils/sms');
 const {
   hashPassword,
   verifyPassword,
@@ -491,21 +492,56 @@ function createAuthService(prisma, auditService) {
     });
   }
 
-  async function forgotPassword({ email, req }) {
-    const normalizedEmail = email.trim().toLowerCase();
-    const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+  async function findUserByEmailOrPhone(rawInput) {
+    const raw = String(rawInput || '').trim();
+    if (!raw) return { user: null, isPhone: false };
+    if (raw.includes('@')) {
+      const normalizedEmail = raw.toLowerCase();
+      const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+      return { user, isPhone: false, normalized: normalizedEmail };
+    }
+    const compactPhone = raw.replace(/[\s\-()]/g, '');
+    const digitsOnly = compactPhone.replace(/^\+/, '');
+    const candidates = [compactPhone];
+    if (digitsOnly !== compactPhone) candidates.push(digitsOnly);
+    if (digitsOnly.length > 10) candidates.push(digitsOnly.slice(-10));
+    let user = null;
+    for (const phoneCandidate of candidates) {
+      user = await prisma.user.findUnique({ where: { phone: phoneCandidate } });
+      if (user) break;
+    }
+    return { user, isPhone: true, normalized: digitsOnly.slice(-10) };
+  }
+
+  function maskDestination(value, isPhone) {
+    const s = String(value || '');
+    if (isPhone) {
+      const d = s.replace(/\D/g, '');
+      return d.length >= 4 ? `${'*'.repeat(Math.max(4, d.length - 4))}${d.slice(-4)}` : '****';
+    }
+    const [local, domain] = s.split('@');
+    if (!domain) return s;
+    const head = local.slice(0, 2);
+    return `${head}${'*'.repeat(Math.max(2, local.length - 2))}@${domain}`;
+  }
+
+  async function forgotPassword({ email, identifier, req }) {
+    const rawInput = (identifier || email || '').trim();
+    const { user, isPhone, normalized } = await findUserByEmailOrPhone(rawInput);
 
     if (!user || user.deletedAt) {
       await auditService.log({
-        action: 'AUTH_PASSWORD_RESET_UNKNOWN_EMAIL',
+        action: isPhone ? 'AUTH_PASSWORD_RESET_UNKNOWN_PHONE' : 'AUTH_PASSWORD_RESET_UNKNOWN_EMAIL',
         entityType: 'USER',
-        newValues: { email: normalizedEmail },
+        newValues: isPhone ? { phone: normalized } : { email: normalized },
         req,
       });
       throw new AppError(
         404,
         'ACCOUNT_NOT_FOUND',
-        "You don't have an account with this email. Please register first."
+        isPhone
+          ? "You don't have an account with this phone number. Please register first."
+          : "You don't have an account with this email. Please register first."
       );
     }
 
@@ -556,42 +592,91 @@ function createAuthService(prisma, auditService) {
       action: 'AUTH_PASSWORD_RESET_OTP_REQUESTED',
       entityType: 'USER',
       entityId: user.id,
+      newValues: { channel: isPhone ? 'SMS' : 'EMAIL' },
       req,
     });
 
-    const mailResult = await sendPasswordResetOtpEmail({
-      to: user.email,
-      fullName: user.fullName,
-      otp,
-      expiresMinutes: env.PASSWORD_RESET_TTL_MINUTES,
-    });
+    let mailResult = { delivered: false, emailConfigured: false };
+    let smsResult = { delivered: false, smsConfigured: false };
+    let deliveryChannel = isPhone ? 'SMS' : 'EMAIL';
 
-    const message = mailResult.delivered
-      ? `A 6-digit OTP has been sent to ${user.email}. It expires in ${env.PASSWORD_RESET_TTL_MINUTES} minutes.`
-      : mailResult.emailConfigured
-        ? 'We could not deliver the OTP email right now. Please try again shortly.'
-        : 'Email delivery is not configured on the server yet (set EMAIL_PROVIDER=resend and RESEND_API_KEY in Render).';
+    if (isPhone) {
+      smsResult = await sendPasswordResetOtpSms({
+        to: user.phone,
+        otp,
+        expiresMinutes: env.PASSWORD_RESET_TTL_MINUTES,
+      });
+      // Fallback to registered email if SMS is unavailable and email exists
+      if (!smsResult.delivered && user.email) {
+        mailResult = await sendPasswordResetOtpEmail({
+          to: user.email,
+          fullName: user.fullName,
+          otp,
+          expiresMinutes: env.PASSWORD_RESET_TTL_MINUTES,
+        });
+        if (mailResult.delivered) deliveryChannel = 'EMAIL';
+      }
+    } else {
+      mailResult = await sendPasswordResetOtpEmail({
+        to: user.email,
+        fullName: user.fullName,
+        otp,
+        expiresMinutes: env.PASSWORD_RESET_TTL_MINUTES,
+      });
+      // Fallback to registered phone if email is unavailable and phone exists
+      if (!mailResult.delivered && user.phone) {
+        smsResult = await sendPasswordResetOtpSms({
+          to: user.phone,
+          otp,
+          expiresMinutes: env.PASSWORD_RESET_TTL_MINUTES,
+        });
+        if (smsResult.delivered) deliveryChannel = 'SMS';
+      }
+    }
+
+    const delivered = Boolean(mailResult.delivered || smsResult.delivered);
+    const configured = Boolean(mailResult.emailConfigured || smsResult.smsConfigured);
+    const destinationMasked =
+      deliveryChannel === 'SMS'
+        ? maskDestination(user.phone, true)
+        : maskDestination(user.email, false);
+
+    const message = delivered
+      ? `A 6-digit OTP has been sent to ${destinationMasked}. It expires in ${env.PASSWORD_RESET_TTL_MINUTES} minutes.`
+      : configured
+        ? 'Could not deliver the OTP right now. Please try again shortly.'
+        : isPhone
+          ? 'SMS delivery is not configured yet (set SMS_PROVIDER=fast2sms and FAST2SMS_API_KEY, or SMS_PROVIDER=twilio in Render).'
+          : 'Email delivery is not configured yet (set EMAIL_PROVIDER=resend and RESEND_API_KEY in Render).';
 
     return {
       message,
       email: user.email,
+      deliveryChannel,
+      destinationMasked,
+      delivered,
+      providerConfigured: configured,
       emailDelivered: mailResult.delivered,
       emailConfigured: mailResult.emailConfigured,
+      smsDelivered: smsResult.delivered,
+      smsConfigured: smsResult.smsConfigured,
       expiresInMinutes: env.PASSWORD_RESET_TTL_MINUTES,
       ...(env.NODE_ENV === 'test' ? { _testOtp: otp, _testResetToken: resetTokenForTest } : {}),
     };
   }
 
-  async function resetPassword({ token, email, otp, newPassword, req }) {
+  async function resetPassword({ token, email, identifier, otp, newPassword, req }) {
     let tokenHashToFind = null;
-    if (email && otp) {
-      const normalizedEmail = email.trim().toLowerCase();
-      const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+    const rawLookup = identifier || email;
+    if (rawLookup && otp) {
+      const { user, isPhone } = await findUserByEmailOrPhone(rawLookup);
       if (!user || user.deletedAt) {
         throw new AppError(
           404,
           'ACCOUNT_NOT_FOUND',
-          "You don't have an account with this email. Please register first."
+          isPhone
+            ? "You don't have an account with this phone number. Please register first."
+            : "You don't have an account with this email. Please register first."
         );
       }
       tokenHashToFind = hashToken(`otp:${user.id}:${otp.trim()}`);

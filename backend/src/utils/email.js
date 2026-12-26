@@ -22,10 +22,10 @@ async function sendPasswordResetOtpEmail({ to, fullName, otp, expiresMinutes = 1
           from,
           to: [to],
           subject: `${otp} is your CampusPass password reset OTP`,
-          text: `Hello ${fullName || 'User'},\n\nYour CampusPass password reset OTP is: ${otp}\n\nThis code expires in ${expiresMinutes} minutes. If you did not request a password reset, please ignore this email.\n\n— RGUKT Ongole CampusPass`,
+          text: `Hello ${fullName || 'User'},\n\nYour CampusPass password reset OTP is: ${otp}\n\nThis code expires in ${expiresMinutes} minutes. If you did not request a password reset, please ignore this email.\n\n- RGUKT Ongole CampusPass`,
           html: `
             <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
-              <h2 style="color:#7F1111;margin:0 0 8px;">RGUKT Ongole — CampusPass</h2>
+              <h2 style="color:#7F1111;margin:0 0 8px;">RGUKT Ongole - CampusPass</h2>
               <p style="color:#334155;font-size:14px;">Hello ${fullName || 'User'},</p>
               <p style="color:#334155;font-size:14px;">Use the 6-digit OTP below to reset your CampusPass password:</p>
               <div style="margin:20px 0;padding:14px;background:#FAF8F8;border:1px solid #E5CACA;border-radius:8px;text-align:center;font-size:28px;font-weight:800;letter-spacing:8px;color:#5A0D0D;">

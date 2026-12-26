@@ -96,7 +96,17 @@ export const registerStaffSchema = z
   });
 
 export const forgotPasswordSchema = z.object({
-  email: z.string().trim().email('Enter a valid registered email address'),
+  identifier: z
+    .string()
+    .trim()
+    .min(1, 'Enter your registered email or phone number')
+    .refine(
+      (val) => {
+        if (val.includes('@')) return z.string().email().safeParse(val).success;
+        return PHONE_REGEX.test(val.replace(/[\s\-()]/g, ''));
+      },
+      { message: 'Enter a valid email address or 10-digit phone number' }
+    ),
 });
 
 export const resetPasswordOtpSchema = z

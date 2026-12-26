@@ -92,7 +92,11 @@ function createAuthController(authService) {
     },
     async forgotPassword(req, res, next) {
       try {
-        const result = await authService.forgotPassword({ email: req.body.email, req });
+        const result = await authService.forgotPassword({
+          email: req.body.email,
+          identifier: req.body.identifier,
+          req,
+        });
         return sendSuccess(res, result, result.message);
       } catch (err) {
         return next(err);
@@ -103,6 +107,7 @@ function createAuthController(authService) {
         const result = await authService.resetPassword({
           token: req.body.token,
           email: req.body.email,
+          identifier: req.body.identifier,
           otp: req.body.otp,
           newPassword: req.body.newPassword,
           req,

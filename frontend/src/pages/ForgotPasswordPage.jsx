@@ -9,9 +9,10 @@ import { Alert, BrandLogo, Spinner } from '../components/ui/Primitives';
 
 export function ForgotPasswordPage() {
   const [step, setStep] = useState('email'); // 'email' | 'otp' | 'done'
-  const [targetEmail, setTargetEmail] = useState('');
+  const [targetIdentifier, setTargetIdentifier] = useState('');
+  const [destinationLabel, setDestinationLabel] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
-  const [emailNotConfigured, setEmailNotConfigured] = useState(false);
+  const [providerNotConfigured, setProviderNotConfigured] = useState(false);
   const [accountNotFound, setAccountNotFound] = useState(false);
   const [serverError, setServerError] = useState('');
   const [resending, setResending] = useState(false);
@@ -20,7 +21,7 @@ export function ForgotPasswordPage() {
 
   const emailForm = useForm({
     resolver: zodResolver(forgotPasswordSchema),
-    defaultValues: { email: '' },
+    defaultValues: { identifier: '' },
   });
 
   const otpForm = useForm({
@@ -28,24 +29,28 @@ export function ForgotPasswordPage() {
     defaultValues: { otp: '', newPassword: '', confirmPassword: '' },
   });
 
-  async function requestOtp(email) {
+  async function requestOtp(identifier) {
     setServerError('');
     setInfoMsg('');
     setAccountNotFound(false);
-    setEmailNotConfigured(false);
+    setProviderNotConfigured(false);
 
     try {
-      const res = await api.post('/auth/forgot-password', { email }, { _skipRefresh: true });
+      const clean = identifier.trim();
+      const res = await api.post('/auth/forgot-password', { identifier: clean }, { _skipRefresh: true });
       const data = res.data?.data || {};
-      setTargetEmail(email.trim().toLowerCase());
+      setTargetIdentifier(clean);
+      setDestinationLabel(data.destinationMasked || clean);
       setInfoMsg(res.data?.message || data.message || 'OTP generated.');
-      setEmailNotConfigured(data.emailConfigured === false);
+      setProviderNotConfigured(data.providerConfigured === false);
       setStep('otp');
     } catch (err) {
       const code = err?.response?.data?.error?.code;
       if (code === 'ACCOUNT_NOT_FOUND' || err?.response?.status === 404) {
         setAccountNotFound(true);
-        setServerError("You don't have an account with this email. Please register first.");
+        setServerError(
+          extractApiError(err, "You don't have an account with this email or phone number. Please register first.")
+        );
       } else {
         setServerError(extractApiError(err, 'Unable to send OTP right now.'));
       }
@@ -53,14 +58,14 @@ export function ForgotPasswordPage() {
   }
 
   async function onEmailSubmit(values) {
-    await requestOtp(values.email);
+    await requestOtp(values.identifier);
   }
 
   async function handleResendOtp() {
-    if (!targetEmail) return;
+    if (!targetIdentifier) return;
     setResending(true);
     try {
-      await requestOtp(targetEmail);
+      await requestOtp(targetIdentifier);
     } finally {
       setResending(false);
     }
@@ -72,7 +77,7 @@ export function ForgotPasswordPage() {
       const res = await api.post(
         '/auth/reset-password',
         {
-          email: targetEmail,
+          identifier: targetIdentifier,
           otp: values.otp.trim(),
           newPassword: values.newPassword,
         },
@@ -102,9 +107,9 @@ export function ForgotPasswordPage() {
           </h1>
           <p className="mt-1 text-xs text-surface-muted">
             {step === 'email'
-              ? 'Enter your registered email for a 6-digit OTP.'
+              ? 'Enter your registered email or phone number for a 6-digit OTP.'
               : step === 'otp'
-                ? `Code sent to ${targetEmail}`
+                ? `Code sent to ${destinationLabel}`
                 : 'You can now sign in with your new password.'}
           </p>
 
@@ -124,7 +129,7 @@ export function ForgotPasswordPage() {
           )}
 
           {step === 'otp' && infoMsg && (
-            <Alert tone={emailNotConfigured ? 'warning' : 'success'} className="mt-5">
+            <Alert tone={providerNotConfigured ? 'warning' : 'success'} className="mt-5">
               {infoMsg}
             </Alert>
           )}
@@ -132,22 +137,22 @@ export function ForgotPasswordPage() {
           {step === 'email' && (
             <form onSubmit={emailForm.handleSubmit(onEmailSubmit)} className="mt-5 space-y-4" noValidate>
               <div>
-                <label htmlFor="email" className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Registered email address
+                <label htmlFor="identifier" className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Email or phone number
                 </label>
                 <div className="relative">
                   <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
-                    id="email"
-                    type="email"
-                    autoComplete="email"
-                    placeholder="o220001@rguktong.ac.in"
+                    id="identifier"
+                    type="text"
+                    autoComplete="username"
+                    placeholder="Email or 10-digit phone"
                     className="input-field pl-10"
-                    {...emailForm.register('email')}
+                    {...emailForm.register('identifier')}
                   />
                 </div>
-                {emailForm.formState.errors.email && (
-                  <p className="mt-1 text-xs text-red-700">{emailForm.formState.errors.email.message}</p>
+                {emailForm.formState.errors.identifier && (
+                  <p className="mt-1 text-xs text-red-700">{emailForm.formState.errors.identifier.message}</p>
                 )}
               </div>
 
@@ -262,7 +267,7 @@ export function ForgotPasswordPage() {
                   }}
                   className="text-slate-600 hover:underline"
                 >
-                  Change email
+                  Change email/phone
                 </button>
                 <button
                   type="button"
