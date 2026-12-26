@@ -1,0 +1,9 @@
+{
+  "appId": "in.ac.rguktong.campuspass",
+  "appName": "CampusPass",
+  "webDir": "dist",
+  "server": {
+    "url": "https://rgukt-ongole-outpass.vercel.app",
+    "cleartext": false
+  }
+}

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CampusPass</string>
+    <string name="title_activity_main">CampusPass</string>
+    <string name="package_name">in.ac.rguktong.campuspass</string>
+    <string name="custom_url_scheme">in.ac.rguktong.campuspass</string>
+</resources>
