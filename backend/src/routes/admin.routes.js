@@ -1,7 +1,7 @@
 const express = require('express');
 const { validate } = require('../middleware/validate');
 const { adminUsersQuerySchema, uuidParamSchema, updateUserStatusSchema } = require('../validators/auth.validators');
-const { createUserSchema, updateUserSchema, adminResetPasswordSchema, bulkImportStudentsSchema, createHostelSchema, updateHostelSchema, createRoomSchema, createGateSchema, updateGateSchema, createDepartmentSchema, createStaffAssignmentSchema, upsertSettingSchema, createHolidaySchema } = require('../validators/admin.validators');
+const { createUserSchema, updateUserSchema, adminResetPasswordSchema, bulkImportStudentsSchema, createHostelSchema, updateHostelSchema, createRoomSchema, createGateSchema, updateGateSchema, createDepartmentSchema, createStaffAssignmentSchema, upsertSettingSchema, createHolidaySchema, workflowPolicySchema, responsibleAuthoritiesSchema } = require('../validators/admin.validators');
 const { wardenDutyUpdateSchema } = require('../validators/warden.validators');
 
 function createAdminRouter({ controller, adminController, schedulerController, authenticate, requireRoles }) {
@@ -35,6 +35,11 @@ function createAdminRouter({ controller, adminController, schedulerController, a
     router.patch('/staff-assignments/:id/revoke', validate(uuidParamSchema, 'params'), adminController.revokeAssignment);
     router.get('/wardens/duty', adminController.getWardenDutyRoster);
     router.patch('/wardens/:id/duty', validate(uuidParamSchema, 'params'), validate(wardenDutyUpdateSchema), adminController.overrideWardenDuty);
+
+    router.get('/workflow-policy', adminController.getWorkflowPolicy);
+    router.put('/workflow-policy', validate(workflowPolicySchema), adminController.updateWorkflowPolicy);
+    router.get('/responsible-authorities', adminController.getResponsibleAuthorities);
+    router.put('/responsible-authorities', validate(responsibleAuthoritiesSchema), adminController.updateResponsibleAuthorities);
 
     router.get('/settings', adminController.listSettings);
     router.put('/settings/:key', validate(upsertSettingSchema), adminController.upsertSetting);

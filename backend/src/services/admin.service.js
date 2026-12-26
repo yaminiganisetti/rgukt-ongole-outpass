@@ -7,6 +7,12 @@ const {
   findAuthorizedWardenByName,
   isCaretakerStaff,
 } = require('../config/authorizedWardens');
+const {
+  loadWorkflowPolicy,
+  mergePolicy,
+  loadResponsibleAuthorities,
+  mergeAuthorities,
+} = require('./workflow-policy.service');
 const { STUDENT_ID_FULL_REGEX } = require('../validators/auth.validators');
 
 function parseSimpleCsv(csvText) {
@@ -743,6 +749,74 @@ function createAdminService(prisma, auditService) {
     };
   }
 
+  async function getWorkflowPolicy() {
+    return loadWorkflowPolicy(prisma);
+  }
+
+  async function updateWorkflowPolicy({ payload, actor, req }) {
+    const merged = mergePolicy(payload);
+    const saved = await prisma.institutionSetting.upsert({
+      where: { key: 'approval_workflow_policy' },
+      update: {
+        value: merged,
+        category: 'WORKFLOW',
+        description: 'Configurable multi-level outpass approval rules and escalation targets',
+        updatedById: actor.userId,
+      },
+      create: {
+        key: 'approval_workflow_policy',
+        value: merged,
+        category: 'WORKFLOW',
+        description: 'Configurable multi-level outpass approval rules and escalation targets',
+        updatedById: actor.userId,
+      },
+    });
+    await auditService.log({
+      actorUserId: actor.userId,
+      actorRole: actor.role,
+      action: 'ADMIN_WORKFLOW_POLICY_UPDATED',
+      entityType: 'SETTING',
+      entityId: saved.key,
+      newValues: merged,
+      req,
+    });
+    return merged;
+  }
+
+  async function getResponsibleAuthorities() {
+    return loadResponsibleAuthorities(prisma);
+  }
+
+  async function updateResponsibleAuthorities({ payload, actor, req }) {
+    const merged = mergeAuthorities(payload);
+    const saved = await prisma.institutionSetting.upsert({
+      where: { key: 'responsible_authorities' },
+      update: {
+        value: merged,
+        category: 'WORKFLOW',
+        description: 'Explicitly designated responsible Warden, Associate DSW, and DSW staff assignments',
+        updatedById: actor.userId,
+      },
+      create: {
+        key: 'responsible_authorities',
+        value: merged,
+        category: 'WORKFLOW',
+        description: 'Explicitly designated responsible Warden, Associate DSW, and DSW staff assignments',
+        updatedById: actor.userId,
+      },
+    });
+    await auditService.log({
+      actorUserId: actor.userId,
+      actorRole: actor.role,
+      action: 'ADMIN_RESPONSIBLE_AUTHORITIES_UPDATED',
+      entityType: 'SETTING',
+      entityId: saved.key,
+      newValues: merged,
+      req,
+    });
+    return merged;
+  }
+
   return {
     createUser,
     updateUser,
@@ -763,6 +837,10 @@ function createAdminService(prisma, auditService) {
     revokeStaffAssignment,
     getWardenDutyRoster,
     overrideWardenDuty,
+    getWorkflowPolicy,
+    updateWorkflowPolicy,
+    getResponsibleAuthorities,
+    updateResponsibleAuthorities,
     listSettings,
     upsertSetting,
     listHolidays,

@@ -10,6 +10,13 @@ export function AdminStaffPage() {
   const [hostels, setHostels] = useState([]);
   const [gates, setGates] = useState([]);
   const [dutyRoster, setDutyRoster] = useState(null);
+  const [authorities, setAuthorities] = useState({
+    boysWardenStaffId: '',
+    girlsWardenStaffId: '',
+    associateDswStaffId: '',
+    dswStaffId: '',
+  });
+  const [savingAuthorities, setSavingAuthorities] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busyWardenId, setBusyWardenId] = useState(null);
   const [error, setError] = useState('');
@@ -20,22 +27,45 @@ export function AdminStaffPage() {
     setLoading(true);
     setError('');
     try {
-      const [s, h, g, d] = await Promise.all([
+      const [s, h, g, d, a] = await Promise.all([
         api.get('/admin/staff'),
         api.get('/admin/hostels'),
         api.get('/admin/gates'),
         api.get('/admin/wardens/duty'),
+        api.get('/admin/responsible-authorities'),
       ]);
       setStaff(s.data?.data || []);
       setHostels(h.data?.data || []);
       setGates(g.data?.data || []);
       setDutyRoster(d.data?.data || null);
+      const ra = a.data?.data || {};
+      setAuthorities({
+        boysWardenStaffId: ra.boysWardenStaffId || '',
+        girlsWardenStaffId: ra.girlsWardenStaffId || '',
+        associateDswStaffId: ra.associateDswStaffId || '',
+        dswStaffId: ra.dswStaffId || '',
+      });
     } catch (err) {
       setError(extractApiError(err, 'Unable to load staff assignments.'));
     } finally {
       setLoading(false);
     }
   }, []);
+
+  async function saveAuthorities(e) {
+    e.preventDefault();
+    setSavingAuthorities(true);
+    setError('');
+    setFeedback('');
+    try {
+      await api.put('/admin/responsible-authorities', authorities);
+      setFeedback('Responsible authority assignments saved.');
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to save responsible authorities.'));
+    } finally {
+      setSavingAuthorities(false);
+    }
+  }
 
   useEffect(() => { loadAll(); }, [loadAll]);
 
@@ -198,6 +228,44 @@ export function AdminStaffPage() {
           )}
         </section>
       )}
+
+      <section className="card-panel p-5 mb-6">
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <div className="flex items-center gap-2">
+            <UserCog className="h-5 w-5 text-brand-700" />
+            <h2 className="text-base font-semibold text-slate-900">Responsible Authority Assignment</h2>
+          </div>
+        </div>
+        <form onSubmit={saveAuthorities} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+          {[
+            { key: 'boysWardenStaffId', label: 'Boys Warden' },
+            { key: 'girlsWardenStaffId', label: 'Girls Warden' },
+            { key: 'associateDswStaffId', label: 'Associate DSW' },
+            { key: 'dswStaffId', label: 'DSW' },
+          ].map((item) => (
+            <div key={item.key}>
+              <label className="block text-xs font-medium text-slate-700 mb-1">{item.label}</label>
+              <select
+                className="input-field py-2 text-xs"
+                value={authorities[item.key]}
+                onChange={(e) => setAuthorities((p) => ({ ...p, [item.key]: e.target.value }))}
+              >
+                <option value="">Unassigned</option>
+                {staff
+                  .filter((s) => s.user?.role === 'WARDEN')
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.employeeCode} - {s.user?.fullName}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          ))}
+          <button type="submit" disabled={savingAuthorities} className="btn-primary py-2 text-xs">
+            {savingAuthorities ? 'Saving...' : 'Save Assignments'}
+          </button>
+        </form>
+      </section>
 
       <section className="card-panel p-6 mb-6">
         <div className="flex items-center gap-2 mb-4">

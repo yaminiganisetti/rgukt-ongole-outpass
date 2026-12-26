@@ -4,7 +4,9 @@ import { ArrowLeft, CheckCircle2, PhoneCall, QrCode, ScanSearch, Send, ShieldAle
 import { AppShell } from '../../components/layout/AppShell';
 import { OutpassTimeline } from '../../components/outpass/OutpassTimeline';
 import { IdCardPreviewGrid } from '../../components/outpass/IdCardPreviewGrid';
+import { ApprovalHistoryTable } from '../../components/outpass/ApprovalHistoryTable';
 import { Alert, Badge, Spinner } from '../../components/ui/Primitives';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { api, extractApiError } from '../../lib/api';
 import {
   extractParentPhoneFromIdBack,
@@ -26,13 +28,21 @@ export function WardenRequestDetailPage() {
   const [submitting, setSubmitting] = useState(null);
   const [extractingPhones, setExtractingPhones] = useState(false);
   const [extractMsg, setExtractMsg] = useState('');
+  const [escalateTarget, setEscalateTarget] = useState('');
+  const [pendingAction, setPendingAction] = useState(null);
 
   const loadDetail = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
       const res = await api.get(`/warden/requests/${id}`);
-      setData(res.data?.data || null);
+      const next = res.data?.data || null;
+      setData(next);
+      if (next?.escalationTargets?.length) {
+        setEscalateTarget((prev) =>
+          next.escalationTargets.includes(prev) ? prev : next.escalationTargets[0]
+        );
+      }
     } catch (err) {
       setError(extractApiError(err, 'Unable to load outpass details.'));
     } finally {
@@ -82,7 +92,7 @@ export function WardenRequestDetailPage() {
       const escalated = Boolean(res.data?.data?.escalatedToWarden);
       setFeedback(
         escalated
-          ? 'Forwarded to Warden / DSW with your rejection reason.'
+          ? 'Forwarded to next authority.'
           : decision === 'APPROVED'
           ? 'Approved. OUT & IN QR codes generated.'
           : 'Request rejected.'
@@ -98,21 +108,90 @@ export function WardenRequestDetailPage() {
   async function escalateToWarden() {
     setDecisionError('');
     setFeedback('');
+    const cleanReason = remarks.trim();
+    if (cleanReason.length < 5) {
+      setDecisionError('Enter a reason (at least 5 characters) to escalate.');
+      return;
+    }
     setSubmitting('escalate');
     try {
+      const target = escalateTarget || data?.escalationTargets?.[0] || 'WARDEN';
       const res = await api.post(`/warden/requests/${id}/escalate`, {
-        remarks: remarks.trim() || undefined,
+        targetAuthority: target,
+        remarks: cleanReason,
       });
       setData((prev) => ({ ...(prev || {}), ...(res.data?.data || {}) }));
       setRemarks('');
       setParentCallConfirmed(false);
-      setFeedback('Forwarded to Warden / DSW for review.');
+      setFeedback(res.data?.message || 'Forwarded to next authority for review.');
       loadDetail();
     } catch (err) {
-      setDecisionError(extractApiError(err, 'Unable to forward request to Warden / DSW.'));
+      setDecisionError(extractApiError(err, 'Unable to escalate request.'));
     } finally {
       setSubmitting(null);
     }
+  }
+
+  function requestConfirmation(type) {
+    setDecisionError('');
+    if (type === 'APPROVE') {
+      if (data?.canDecide && !parentCallConfirmed) {
+        setDecisionError('Call parent and confirm before approving.');
+        return;
+      }
+      setPendingAction({
+        type: 'APPROVE',
+        title: data?.canDecide ? 'Confirm Approval' : 'Confirm Emergency Override',
+        description: 'Final approval will generate single-use OUT and IN QR codes for this student.',
+        confirmLabel: data?.canDecide ? 'Approve' : 'Override & Approve',
+        tone: 'primary',
+      });
+      return;
+    }
+    if (type === 'REJECT') {
+      if (remarks.trim().length < 5) {
+        setDecisionError('Enter a rejection reason (at least 5 characters).');
+        return;
+      }
+      setPendingAction({
+        type: 'REJECT',
+        title: 'Confirm Rejection',
+        description: 'This will permanently reject the request. No QR code will be generated.',
+        confirmLabel: 'Reject Request',
+        tone: 'danger',
+      });
+      return;
+    }
+    if (type === 'ESCALATE') {
+      if (remarks.trim().length < 5) {
+        setDecisionError('Enter a reason (at least 5 characters) to escalate.');
+        return;
+      }
+      const target = escalateTarget || data?.escalationTargets?.[0] || 'WARDEN';
+      const label = target.replace(/_/g, ' ');
+      setPendingAction({
+        type: 'ESCALATE',
+        title:
+          data?.authorityRole === 'CARETAKER' && target === 'WARDEN'
+            ? 'Request Warden Approval?'
+            : `Escalate to ${label}?`,
+        description: `The request and your reason will be routed to the assigned ${label}.`,
+        confirmLabel:
+          data?.authorityRole === 'CARETAKER' && target === 'WARDEN'
+            ? 'Request Warden Approval'
+            : `Escalate to ${label}`,
+        tone: 'primary',
+      });
+    }
+  }
+
+  async function executeConfirmedAction() {
+    const action = pendingAction;
+    setPendingAction(null);
+    if (!action) return;
+    if (action.type === 'APPROVE') await submitDecision('APPROVED', !data?.canDecide);
+    else if (action.type === 'REJECT') await submitDecision('REJECTED', !data?.canDecide);
+    else if (action.type === 'ESCALATE') await escalateToWarden();
   }
 
   async function decideExtension(extId, decision) {
@@ -490,39 +569,64 @@ export function WardenRequestDetailPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    disabled={Boolean(submitting)}
-                    onClick={() => submitDecision('APPROVED', !data.canDecide)}
-                    className="btn-primary"
-                  >
-                    <CheckCircle2 className="h-4 w-4" />
-                    <span>{data.canDecide ? 'Approve' : 'Override & Approve'}</span>
-                  </button>
-                  {data.canDecide && !data.isDswViewer && data.canEscalateToWarden && (
+                  {(data.canApprove !== false) && (
                     <button
                       type="button"
                       disabled={Boolean(submitting)}
-                      onClick={escalateToWarden}
-                      className="btn-secondary"
+                      onClick={() => requestConfirmation('APPROVE')}
+                      className="btn-primary"
                     >
-                      <Send className="h-4 w-4" />
-                      <span>{submitting === 'escalate' ? 'Sending...' : 'Request for Warden'}</span>
+                      <CheckCircle2 className="h-4 w-4" />
+                      <span>{data.canDecide ? 'Approve' : 'Override & Approve'}</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    disabled={Boolean(submitting)}
-                    onClick={() => submitDecision('REJECTED', !data.canDecide)}
-                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-60"
-                  >
-                    <XCircle className="h-4 w-4" />
-                    <span>
-                      {data.canDecide && !data.isDswViewer && data.canEscalateToWarden
-                        ? 'Reject & Send to Warden'
-                        : 'Reject'}
-                    </span>
-                  </button>
+
+                  {data.canDecide && data.canEscalate && data.escalationTargets?.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {data.escalationTargets.length > 1 && (
+                        <select
+                          aria-label="Escalation authority"
+                          value={escalateTarget}
+                          onChange={(e) => setEscalateTarget(e.target.value)}
+                          className="input-field py-2 text-xs w-40"
+                        >
+                          {data.escalationTargets.map((t) => (
+                            <option key={t} value={t}>
+                              {t.replace(/_/g, ' ')}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <button
+                        type="button"
+                        disabled={Boolean(submitting)}
+                        onClick={() => requestConfirmation('ESCALATE')}
+                        className="btn-secondary"
+                      >
+                        <Send className="h-4 w-4" />
+                        <span>
+                          {submitting === 'escalate'
+                            ? 'Sending...'
+                            : data.authorityRole === 'CARETAKER' &&
+                                (escalateTarget || data.escalationTargets[0]) === 'WARDEN'
+                              ? 'Request Warden Approval'
+                              : 'Escalate'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
+                  {(data.canReject !== false) && (
+                    <button
+                      type="button"
+                      disabled={Boolean(submitting)}
+                      onClick={() => requestConfirmation('REJECT')}
+                      className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-60"
+                    >
+                      <XCircle className="h-4 w-4" />
+                      <span>Reject</span>
+                    </button>
+                  )}
                 </div>
               </section>
             )}
@@ -633,6 +737,7 @@ export function WardenRequestDetailPage() {
                 </div>
               </section>
             )}
+            <ApprovalHistoryTable history={data.approvalHistory || []} />
           </div>
 
           <aside className="card-panel p-6 h-fit">
@@ -641,6 +746,17 @@ export function WardenRequestDetailPage() {
           </aside>
         </div>
       ) : null}
+
+      <ConfirmDialog
+        open={Boolean(pendingAction)}
+        title={pendingAction?.title || ''}
+        description={pendingAction?.description || ''}
+        confirmLabel={pendingAction?.confirmLabel || 'Confirm'}
+        tone={pendingAction?.tone || 'primary'}
+        loading={Boolean(submitting)}
+        onConfirm={executeConfirmedAction}
+        onClose={() => setPendingAction(null)}
+      />
     </AppShell>
   );
 }

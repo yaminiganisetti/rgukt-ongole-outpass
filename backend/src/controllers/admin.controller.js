@@ -82,6 +82,18 @@ function createAdminController(adminService) {
         );
       } catch (err) { return next(err); }
     },
+    getWorkflowPolicy: async (_req, res, next) => {
+      try { return sendSuccess(res, await adminService.getWorkflowPolicy(), 'Workflow policy loaded'); } catch (err) { return next(err); }
+    },
+    updateWorkflowPolicy: async (req, res, next) => {
+      try { return sendSuccess(res, await adminService.updateWorkflowPolicy({ payload: req.body, actor: req.auth, req }), 'Workflow policy saved'); } catch (err) { return next(err); }
+    },
+    getResponsibleAuthorities: async (_req, res, next) => {
+      try { return sendSuccess(res, await adminService.getResponsibleAuthorities(), 'Responsible authorities loaded'); } catch (err) { return next(err); }
+    },
+    updateResponsibleAuthorities: async (req, res, next) => {
+      try { return sendSuccess(res, await adminService.updateResponsibleAuthorities({ payload: req.body, actor: req.auth, req }), 'Responsible authorities saved'); } catch (err) { return next(err); }
+    },
     listSettings: async (_req, res, next) => {
       try { return sendSuccess(res, await adminService.listSettings(), 'Settings loaded'); } catch (err) { return next(err); }
     },

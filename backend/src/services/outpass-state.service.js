@@ -8,10 +8,14 @@ const { AppError } = require('../utils/errors');
 const OUTPASS_STATUSES = [
   'DRAFT',
   'SUBMITTED',
+  'CARETAKER_PENDING',
   'PARENT_PENDING',
   'PARENT_TIMEOUT',
   'WARDEN_PENDING',
+  'ASSOCIATE_DSW_PENDING',
+  'DSW_PENDING',
   'APPROVED',
+  'QR_GENERATED',
   'REJECTED',
   'CANCELLED',
   'OUTSIDE_CAMPUS',
@@ -22,12 +26,16 @@ const OUTPASS_STATUSES = [
 ];
 
 const ALLOWED_TRANSITIONS = Object.freeze({
-  DRAFT: ['SUBMITTED', 'PARENT_PENDING', 'CANCELLED'],
-  SUBMITTED: ['PARENT_PENDING', 'WARDEN_PENDING', 'CANCELLED', 'REJECTED'],
-  PARENT_PENDING: ['WARDEN_PENDING', 'REJECTED', 'CANCELLED', 'PARENT_TIMEOUT'],
-  PARENT_TIMEOUT: ['WARDEN_PENDING', 'REJECTED', 'CANCELLED', 'EXPIRED'],
-  WARDEN_PENDING: ['APPROVED', 'REJECTED', 'CANCELLED'],
-  APPROVED: ['OUTSIDE_CAMPUS', 'CANCELLED', 'EXPIRED'],
+  DRAFT: ['SUBMITTED', 'CARETAKER_PENDING', 'PARENT_PENDING', 'CANCELLED'],
+  SUBMITTED: ['CARETAKER_PENDING', 'PARENT_PENDING', 'WARDEN_PENDING', 'ASSOCIATE_DSW_PENDING', 'DSW_PENDING', 'CANCELLED', 'REJECTED'],
+  CARETAKER_PENDING: ['WARDEN_PENDING', 'ASSOCIATE_DSW_PENDING', 'DSW_PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'],
+  PARENT_PENDING: ['CARETAKER_PENDING', 'WARDEN_PENDING', 'REJECTED', 'CANCELLED', 'PARENT_TIMEOUT'],
+  PARENT_TIMEOUT: ['CARETAKER_PENDING', 'WARDEN_PENDING', 'REJECTED', 'CANCELLED', 'EXPIRED'],
+  WARDEN_PENDING: ['ASSOCIATE_DSW_PENDING', 'DSW_PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'],
+  ASSOCIATE_DSW_PENDING: ['DSW_PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'],
+  DSW_PENDING: ['APPROVED', 'REJECTED', 'CANCELLED'],
+  APPROVED: ['QR_GENERATED', 'OUTSIDE_CAMPUS', 'CANCELLED', 'EXPIRED'],
+  QR_GENERATED: ['OUTSIDE_CAMPUS', 'CANCELLED', 'EXPIRED'],
   OUTSIDE_CAMPUS: ['RETURNED', 'COMPLETED', 'OVERDUE'],
   OVERDUE: ['RETURNED', 'COMPLETED'],
   RETURNED: ['COMPLETED'],
@@ -37,33 +45,50 @@ const ALLOWED_TRANSITIONS = Object.freeze({
   EXPIRED: [],
 });
 
+const PENDING_APPROVAL_STATUSES = Object.freeze([
+  'CARETAKER_PENDING',
+  'WARDEN_PENDING',
+  'ASSOCIATE_DSW_PENDING',
+  'DSW_PENDING',
+]);
+
 const STUDENT_CANCELLABLE_STATUSES = Object.freeze([
   'DRAFT',
   'SUBMITTED',
+  'CARETAKER_PENDING',
   'PARENT_PENDING',
   'PARENT_TIMEOUT',
   'WARDEN_PENDING',
+  'ASSOCIATE_DSW_PENDING',
+  'DSW_PENDING',
   'APPROVED',
+  'QR_GENERATED',
 ]);
 
 const ACTIVE_OUTPASS_STATUSES = Object.freeze([
   'APPROVED',
+  'QR_GENERATED',
   'OUTSIDE_CAMPUS',
   'OVERDUE',
 ]);
 
 const OPEN_REQUEST_STATUSES = Object.freeze([
   'SUBMITTED',
+  'CARETAKER_PENDING',
   'PARENT_PENDING',
   'PARENT_TIMEOUT',
   'WARDEN_PENDING',
+  'ASSOCIATE_DSW_PENDING',
+  'DSW_PENDING',
   'APPROVED',
+  'QR_GENERATED',
   'OUTSIDE_CAMPUS',
   'OVERDUE',
 ]);
 
 const EXTENSION_ELIGIBLE_STATUSES = Object.freeze([
   'APPROVED',
+  'QR_GENERATED',
   'OUTSIDE_CAMPUS',
   'OVERDUE',
 ]);
@@ -96,7 +121,9 @@ function assertTransition(fromStatus, toStatus, contextMessage = null) {
 function buildTimeline(outpass) {
   const approvals = outpass.approvals || [];
   const wardenApproval = approvals.find(
-    (a) => a.stage === 'WARDEN' || a.stage === 'EMERGENCY_OVERRIDE'
+    (a) =>
+      ['CARETAKER', 'WARDEN', 'ASSOCIATE_DSW', 'DSW', 'EMERGENCY_OVERRIDE'].includes(a.stage) &&
+      (a.decision === 'APPROVED' || a.decision === 'REJECTED')
   );
   const pass = outpass.digitalPass || null;
   const status = outpass.status;
@@ -105,8 +132,11 @@ function buildTimeline(outpass) {
   let currentStageIndex = 0;
   if (status === 'DRAFT') currentStageIndex = -1;
   else if (status === 'SUBMITTED') currentStageIndex = 0;
-  else if (status === 'PARENT_PENDING' || status === 'PARENT_TIMEOUT' || status === 'WARDEN_PENDING') currentStageIndex = 1;
-  else if (status === 'APPROVED') currentStageIndex = 2;
+  else if (
+    ['CARETAKER_PENDING', 'PARENT_PENDING', 'PARENT_TIMEOUT', 'WARDEN_PENDING', 'ASSOCIATE_DSW_PENDING', 'DSW_PENDING'].includes(status)
+  ) {
+    currentStageIndex = 1;
+  } else if (status === 'APPROVED' || status === 'QR_GENERATED') currentStageIndex = 2;
   else if (status === 'OUTSIDE_CAMPUS' || status === 'OVERDUE') currentStageIndex = 3;
   else if (status === 'RETURNED') currentStageIndex = 4;
   else if (status === 'COMPLETED') currentStageIndex = 5;
@@ -191,6 +221,7 @@ function buildTimeline(outpass) {
 module.exports = {
   OUTPASS_STATUSES,
   ALLOWED_TRANSITIONS,
+  PENDING_APPROVAL_STATUSES,
   STUDENT_CANCELLABLE_STATUSES,
   ACTIVE_OUTPASS_STATUSES,
   OPEN_REQUEST_STATUSES,

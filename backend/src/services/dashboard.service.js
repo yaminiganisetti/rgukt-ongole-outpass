@@ -1,5 +1,6 @@
 const { AppError } = require('../utils/errors');
 const { autoExpireWardenDuties } = require('./warden-duty.helper');
+const { PENDING_APPROVAL_STATUSES } = require('./outpass-state.service');
 
 function createDashboardService(prisma) {
   async function getStudentDashboard(userId) {
@@ -35,11 +36,11 @@ function createDashboardService(prisma) {
     ] = await Promise.all([
       prisma.outpassRequest.count({ where: { studentId: student.id, deletedAt: null } }),
       prisma.outpassRequest.count({
-        where: { studentId: student.id, deletedAt: null, status: { in: ['SUBMITTED', 'PARENT_PENDING', 'WARDEN_PENDING'] } },
+        where: { studentId: student.id, deletedAt: null, status: { in: ['SUBMITTED', 'PARENT_PENDING', ...PENDING_APPROVAL_STATUSES] } },
       }),
-      prisma.outpassRequest.count({ where: { studentId: student.id, deletedAt: null, status: 'APPROVED' } }),
+      prisma.outpassRequest.count({ where: { studentId: student.id, deletedAt: null, status: { in: ['APPROVED', 'QR_GENERATED'] } } }),
       prisma.outpassRequest.count({
-        where: { studentId: student.id, deletedAt: null, status: { in: ['APPROVED', 'OUTSIDE_CAMPUS', 'OVERDUE'] } },
+        where: { studentId: student.id, deletedAt: null, status: { in: ['APPROVED', 'QR_GENERATED', 'OUTSIDE_CAMPUS', 'OVERDUE'] } },
       }),
       prisma.outpassRequest.count({ where: { studentId: student.id, deletedAt: null, status: 'COMPLETED' } }),
       prisma.outpassRequest.findMany({
@@ -190,9 +191,9 @@ function createDashboardService(prisma) {
       onDutyPeersCount,
     ] = await Promise.all([
       prisma.student.count({ where: { ...blockFilter, deletedAt: null } }),
-      prisma.outpassRequest.count({ where: { ...blockFilter, deletedAt: null, status: 'WARDEN_PENDING' } }),
-      prisma.outpassRequest.count({ where: { ...blockFilter, deletedAt: null, status: 'WARDEN_PENDING', isUnassigned: true } }),
-      prisma.outpassRequest.count({ where: { ...blockFilter, deletedAt: null, status: 'APPROVED' } }),
+      prisma.outpassRequest.count({ where: { ...blockFilter, deletedAt: null, status: { in: PENDING_APPROVAL_STATUSES } } }),
+      prisma.outpassRequest.count({ where: { ...blockFilter, deletedAt: null, status: { in: PENDING_APPROVAL_STATUSES }, isUnassigned: true } }),
+      prisma.outpassRequest.count({ where: { ...blockFilter, deletedAt: null, status: { in: ['APPROVED', 'QR_GENERATED'] } } }),
       prisma.student.count({ where: { ...blockFilter, deletedAt: null, isOutsideCampus: true } }),
       prisma.outpassRequest.count({ where: { ...blockFilter, deletedAt: null, status: 'OVERDUE' } }),
       prisma.outpassRequest.count({

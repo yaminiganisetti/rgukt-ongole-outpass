@@ -98,10 +98,17 @@ function createWardenController(wardenService) {
         const data = await wardenService.escalateToWarden({
           userId: req.auth.userId,
           outpassId: req.params.id,
+          targetAuthority: req.body.targetAuthority,
           remarks: req.body.remarks,
           req,
         });
-        return sendSuccess(res, data, 'Request forwarded to Warden / DSW');
+        return sendSuccess(
+          res,
+          data,
+          data?.isUnassigned
+            ? 'Pending assignment: Admin notified because no responsible authority is configured'
+            : `Request forwarded to ${data?.assignedNextRole || 'next authority'}`
+        );
       } catch (err) {
         return next(err);
       }

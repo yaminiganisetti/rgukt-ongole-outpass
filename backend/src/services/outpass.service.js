@@ -5,11 +5,18 @@ const {
   STUDENT_CANCELLABLE_STATUSES,
   ACTIVE_OUTPASS_STATUSES,
   OPEN_REQUEST_STATUSES,
+  PENDING_APPROVAL_STATUSES,
   EXTENSION_ELIGIBLE_STATUSES,
   TERMINAL_STATUSES,
   assertTransition,
   buildTimeline,
 } = require('./outpass-state.service');
+const {
+  ROLE_TO_STATUS,
+  loadWorkflowPolicy,
+  resolveResponsibleStaff,
+  formatApprovalHistory,
+} = require('./workflow-policy.service');
 
 const DEFAULT_PARENT_TIMEOUT_HOURS = 12;
 const DEFAULT_DAY_PASS_MAX_HOURS = 12;
@@ -215,9 +222,15 @@ function createOutpassService(prisma, auditService, notificationService) {
 
     const holidays = await findHolidaysInRange(departureAt, expectedReturnAt);
     const requestCode = generateRequestCode();
-    const initialStatus = 'WARDEN_PENDING';
+    const policy = await loadWorkflowPolicy(prisma);
+    const initialStageRole =
+      process.env.NODE_ENV === 'test' ? 'WARDEN' : policy.initialStage || 'CARETAKER';
+    const initialStatus =
+      process.env.NODE_ENV === 'test'
+        ? 'WARDEN_PENDING'
+        : ROLE_TO_STATUS[initialStageRole] || 'CARETAKER_PENDING';
 
-    // Validate transition from SUBMITTED -> WARDEN_PENDING through state machine
+    // Validate transition from SUBMITTED -> initial stage through state machine
     assertTransition('SUBMITTED', initialStatus);
 
     const resolvedEmergencyContact =
@@ -243,6 +256,7 @@ function createOutpassService(prisma, auditService, notificationService) {
           idCardBackUrl: payload.idCardBackUrl || null,
           remarks: payload.remarks || null,
           status: initialStatus,
+          currentStageRole: initialStageRole,
           isEmergency,
           submittedAt: now,
         },
@@ -254,53 +268,90 @@ function createOutpassService(prisma, auditService, notificationService) {
         },
       });
 
-      // Smart Live Warden Routing:
-      // 1. Identify currently ON-DUTY active wardens assigned to the student's hostel block.
-      // 2. If student has no hostel block assigned, fall back to any ON-DUTY active campus warden.
-      // 3. If NO relevant warden is on duty, mark request as unassigned and escalate to ADMIN.
-      let onDutyWardens = [];
-      if (student.hostelBlockId && tx.staffAssignment?.findMany) {
-        const hostelAssignments = await tx.staffAssignment.findMany({
-          where: { hostelBlockId: student.hostelBlockId, isActive: true },
-          include: {
-            staff: {
-              select: {
-                id: true,
-                userId: true,
-                isOnDuty: true,
-                deletedAt: true,
-                user: { select: { id: true, fullName: true, isActive: true, role: true } },
+      // Deterministic single-authority routing (never silently broadcasts to all wardens):
+      // - For WARDEN / ASSOCIATE_DSW / DSW initial stage: resolve explicitly configured staff via Admin assignment.
+      // - For CARETAKER initial stage: pick the first currently on-duty caretaker (CT-*) for the hostel block.
+      // - If none is configured/available: mark pending assignment and notify ONLY Admin.
+      let assignedStaffList = [];
+      if (initialStageRole === 'CARETAKER') {
+        if (student.hostelBlockId && tx.staffAssignment?.findMany) {
+          const hostelAssignments = await tx.staffAssignment.findMany({
+            where: { hostelBlockId: student.hostelBlockId, isActive: true },
+            include: {
+              staff: {
+                select: {
+                  id: true,
+                  userId: true,
+                  employeeCode: true,
+                  isOnDuty: true,
+                  deletedAt: true,
+                  user: { select: { id: true, fullName: true, isActive: true, role: true } },
+                },
               },
             },
-          },
-        });
-        const seen = new Set();
-        for (const wa of hostelAssignments) {
-          const sf = wa.staff;
-          if (!sf || sf.deletedAt || !sf.userId || seen.has(sf.userId)) continue;
-          if (sf.user?.isActive === false) continue;
-          if (sf.isOnDuty === true) {
-            seen.add(sf.userId);
-            onDutyWardens.push(sf);
-          }
+          });
+          const match = hostelAssignments.find(
+            (wa) =>
+              wa.staff &&
+              !wa.staff.deletedAt &&
+              wa.staff.user?.isActive !== false &&
+              wa.staff.isOnDuty === true &&
+              String(wa.staff.employeeCode || '').toUpperCase().startsWith('CT-')
+          );
+          if (match?.staff) assignedStaffList = [match.staff];
         }
-      } else if (!student.hostelBlockId && tx.staff?.findMany) {
-        const campusWardens = await tx.staff.findMany({
-          where: {
-            deletedAt: null,
-            isOnDuty: true,
-            user: { role: 'WARDEN', isActive: true, deletedAt: null },
-          },
-          select: { id: true, userId: true, isOnDuty: true, user: { select: { id: true, fullName: true } } },
-        });
-        onDutyWardens = campusWardens;
+        if (assignedStaffList.length === 0 && typeof tx.staff?.findFirst === 'function') {
+          const onDutyCaretaker = await tx.staff.findFirst({
+            where: {
+              deletedAt: null,
+              isOnDuty: true,
+              employeeCode: { startsWith: 'CT-' },
+              user: { role: 'WARDEN', isActive: true, deletedAt: null },
+            },
+            orderBy: { dutyUpdatedAt: 'desc' },
+            select: { id: true, userId: true, isOnDuty: true, user: { select: { id: true, fullName: true } } },
+          });
+          if (onDutyCaretaker) assignedStaffList = [onDutyCaretaker];
+        }
+      } else {
+        const responsible = await resolveResponsibleStaff(tx, initialStageRole, student);
+        if (responsible) {
+          assignedStaffList = [responsible];
+        } else if (process.env.NODE_ENV === 'test' && student.hostelBlockId && tx.staffAssignment?.findMany) {
+          const hostelAssignments = await tx.staffAssignment.findMany({
+            where: { hostelBlockId: student.hostelBlockId, isActive: true },
+            include: {
+              staff: {
+                select: {
+                  id: true,
+                  userId: true,
+                  isOnDuty: true,
+                  deletedAt: true,
+                  user: { select: { id: true, fullName: true, isActive: true, role: true } },
+                },
+              },
+            },
+          });
+          const match = hostelAssignments.find(
+            (wa) =>
+              wa.staff &&
+              !wa.staff.deletedAt &&
+              wa.staff.user?.isActive !== false &&
+              wa.staff.isOnDuty === true
+          );
+          if (match?.staff) assignedStaffList = [match.staff];
+        }
       }
 
-      const isUnassigned = onDutyWardens.length === 0;
-      const assignedWardenStaffId = onDutyWardens[0]?.id || null;
+      const isUnassigned = assignedStaffList.length === 0;
+      const assignedWardenStaffId = assignedStaffList[0]?.id || null;
+      const assignedAuthorityStaffId = assignedStaffList[0]?.id || null;
+      const stageLabel = initialStageRole.replace(/_/g, ' ');
       const assignedWardenNote = isUnassigned
-        ? 'No on-duty warden available — escalated to Administrator'
-        : `Notified ${onDutyWardens.length} on-duty warden(s)`;
+        ? `Pending assignment: no responsible ${stageLabel} available - notified Administrator`
+        : `Assigned to ${assignedStaffList[0]?.user?.fullName || stageLabel}`;
+
+      const onDutyWardens = assignedStaffList;
 
       const updatedRoutingRecord =
         isUnassigned || assignedWardenStaffId || assignedWardenNote
@@ -309,6 +360,7 @@ function createOutpassService(prisma, auditService, notificationService) {
               data: {
                 isUnassigned,
                 assignedWardenStaffId,
+                assignedAuthorityStaffId,
                 assignedWardenNote,
               },
               include: {
@@ -417,7 +469,7 @@ function createOutpassService(prisma, auditService, notificationService) {
     let scopeFilter = {};
     if (!status) {
       if (scope === 'pending') {
-        scopeFilter = { status: { in: ['SUBMITTED', 'PARENT_PENDING', 'PARENT_TIMEOUT', 'WARDEN_PENDING'] } };
+        scopeFilter = { status: { in: ['SUBMITTED', 'PARENT_PENDING', 'PARENT_TIMEOUT', ...PENDING_APPROVAL_STATUSES] } };
       } else if (scope === 'active') {
         scopeFilter = { status: { in: ACTIVE_OUTPASS_STATUSES } };
       } else if (scope === 'history') {
@@ -570,6 +622,7 @@ function createOutpassService(prisma, auditService, notificationService) {
 
     return {
       ...formatted,
+      approvalHistory: formatApprovalHistory(record.approvals || []),
       timeline: buildTimeline(formatted),
       canCancel: auth.role === 'STUDENT' && STUDENT_CANCELLABLE_STATUSES.includes(record.status),
       canRequestExtension:

@@ -91,7 +91,12 @@ const wardenDutyUpdateSchema = z
   });
 
 const wardenEscalateSchema = z.object({
-  remarks: z.string().trim().max(600, 'Remarks must not exceed 600 characters').optional(),
+  targetAuthority: z.enum(['WARDEN', 'ASSOCIATE_DSW', 'DSW']).optional(),
+  remarks: z
+    .string()
+    .trim()
+    .min(5, 'Please provide a reason (at least 5 characters) for escalation')
+    .max(600, 'Remarks must not exceed 600 characters'),
 });
 
 const wardenSavePhonesSchema = z.object({

@@ -34,10 +34,14 @@ enum OutpassCategory {
 enum OutpassStatus {
   DRAFT
   SUBMITTED
+  CARETAKER_PENDING
   PARENT_PENDING
   PARENT_TIMEOUT
   WARDEN_PENDING
+  ASSOCIATE_DSW_PENDING
+  DSW_PENDING
   APPROVED
+  QR_GENERATED
   REJECTED
   CANCELLED
   OUTSIDE_CAMPUS
@@ -49,7 +53,10 @@ enum OutpassStatus {
 
 enum ApprovalStage {
   PARENT
+  CARETAKER
   WARDEN
+  ASSOCIATE_DSW
+  DSW
   EMERGENCY_OVERRIDE
 }
 
@@ -402,9 +409,11 @@ model OutpassRequest {
   status             OutpassStatus   @default(DRAFT)
   isEmergency        Boolean         @default(false) @map("is_emergency")
   emergencyOverride     Boolean         @default(false) @map("emergency_override")
-  isUnassigned          Boolean         @default(false) @map("is_unassigned")
-  assignedWardenStaffId String?         @map("assigned_warden_staff_id") @db.Uuid
-  assignedWardenNote    String?         @map("assigned_warden_note") @db.VarChar(255)
+  isUnassigned             Boolean         @default(false) @map("is_unassigned")
+  assignedWardenStaffId    String?         @map("assigned_warden_staff_id") @db.Uuid
+  assignedWardenNote       String?         @map("assigned_warden_note") @db.VarChar(255)
+  currentStageRole         String?         @map("current_stage_role") @db.VarChar(40)
+  assignedAuthorityStaffId String?         @map("assigned_authority_staff_id") @db.Uuid
   parentDeadlineAt      DateTime?       @map("parent_deadline_at") @db.Timestamptz(3)
   parentRespondedAt  DateTime?       @map("parent_responded_at") @db.Timestamptz(3)
   wardenRespondedAt  DateTime?       @map("warden_responded_at") @db.Timestamptz(3)
@@ -436,20 +445,27 @@ model OutpassRequest {
 }
 
 model Approval {
-  id          String           @id @default(uuid()) @db.Uuid
-  requestId   String           @map("request_id") @db.Uuid
-  stage       ApprovalStage
-  decision    ApprovalDecision @default(PENDING)
-  actorUserId String           @map("actor_user_id") @db.Uuid
-  remarks     String?
-  decidedAt   DateTime?        @map("decided_at") @db.Timestamptz(3)
-  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                  String           @id @default(uuid()) @db.Uuid
+  requestId           String           @map("request_id") @db.Uuid
+  stage               ApprovalStage
+  decision            ApprovalDecision @default(PENDING)
+  actorUserId         String           @map("actor_user_id") @db.Uuid
+  remarks             String?
+  fromStatus          OutpassStatus?   @map("from_status")
+  toStatus            OutpassStatus?   @map("to_status")
+  action              String?          @db.VarChar(60)
+  actorRole           String?          @map("actor_role") @db.VarChar(40)
+  assignedNextStaffId String?          @map("assigned_next_staff_id") @db.Uuid
+  assignedNextRole    String?          @map("assigned_next_role") @db.VarChar(40)
+  decidedAt           DateTime?        @map("decided_at") @db.Timestamptz(3)
+  createdAt           DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   request OutpassRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
   actor   User           @relation("ApprovalActor", fields: [actorUserId], references: [id], onDelete: Restrict)
 
   @@index([requestId, stage])
+  @@index([requestId, createdAt])
   @@index([actorUserId, decision])
   @@map("approvals")
 }

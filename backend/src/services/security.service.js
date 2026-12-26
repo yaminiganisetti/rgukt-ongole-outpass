@@ -3,6 +3,7 @@ const { AppError } = require('../utils/errors');
 const { hashToken } = require('../utils/crypto');
 const { derivePassQrToken, parseQrToken, verifyInToken } = require('../utils/qr');
 const { syncOutpassUpdatedAsync } = require('./googleSheets');
+const { summarizeApprovalsForSheet } = require('./workflow-policy.service');
 const { assertTransition } = require('./outpass-state.service');
 
 // Lightweight in-process promise chain keyed by pass ID so concurrent scan
@@ -119,9 +120,7 @@ function createSecurityService(prisma, auditService, notificationService) {
       request: {
         include: {
           approvals: {
-            where: { decision: 'APPROVED' },
-            orderBy: { decidedAt: 'desc' },
-            take: 1,
+            orderBy: { createdAt: 'asc' },
             include: { actor: { select: { fullName: true } } },
           },
         },
@@ -336,7 +335,7 @@ function createSecurityService(prisma, auditService, notificationService) {
             }
             await recordFailure('PASS_EXPIRED', 'This digital pass has expired and cannot be used for exit.');
           }
-          if (pass.request.status !== 'APPROVED') {
+          if (!['APPROVED', 'QR_GENERATED'].includes(pass.request.status)) {
             await recordFailure(
               'INVALID_OUTPASS_STATE',
               `Cannot record EXIT for outpass in status ${pass.request.status}.`
@@ -393,10 +392,12 @@ function createSecurityService(prisma, auditService, notificationService) {
             tx,
           });
 
-          const approvedBy = pass.request?.approvals?.[0]?.actor?.fullName || '';
+          const approvedList = (pass.request?.approvals || []).filter((a) => a.decision === 'APPROVED');
+          const approvedBy = approvedList[approvedList.length - 1]?.actor?.fullName || '';
+          const approvalCols = summarizeApprovalsForSheet(pass.request?.approvals, 'APPROVED');
           sheetSyncPayload = {
             outpassCode: pass.request.requestCode,
-            updates: { status: 'OUT STUDENT', approvedBy, outTime: now },
+            updates: { status: 'OUT STUDENT', approvedBy, outTime: now, ...approvalCols },
             fallback: {
               outpassId: pass.request.requestCode,
               studentId: pass.studentId,
@@ -410,6 +411,7 @@ function createSecurityService(prisma, auditService, notificationService) {
               appliedAt: pass.request.submittedAt || pass.request.createdAt,
               approvedBy,
               outTime: now,
+              ...approvalCols,
             },
           };
 
@@ -495,10 +497,12 @@ function createSecurityService(prisma, auditService, notificationService) {
           tx,
         });
 
-        const approvedBy = pass.request?.approvals?.[0]?.actor?.fullName || '';
+        const approvedList = (pass.request?.approvals || []).filter((a) => a.decision === 'APPROVED');
+        const approvedBy = approvedList[approvedList.length - 1]?.actor?.fullName || '';
+        const approvalCols = summarizeApprovalsForSheet(pass.request?.approvals, 'COMPLETED');
         sheetSyncPayload = {
           outpassCode: pass.request.requestCode,
-          updates: { status: 'IN STUDENT', approvedBy, inTime: now },
+          updates: { status: 'IN STUDENT', approvedBy, inTime: now, ...approvalCols },
           fallback: {
             outpassId: pass.request.requestCode,
             studentId: pass.studentId,
@@ -513,6 +517,7 @@ function createSecurityService(prisma, auditService, notificationService) {
             approvedBy,
             outTime: pass.exitedAt,
             inTime: now,
+            ...approvalCols,
           },
         };
 

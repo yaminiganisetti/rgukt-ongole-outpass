@@ -7,6 +7,7 @@ import { AppShell } from '../../components/layout/AppShell';
 import { OutpassTimeline } from '../../components/outpass/OutpassTimeline';
 import { DigitalPassQrCard } from '../../components/outpass/DigitalPassQrCard';
 import { IdCardPreviewGrid } from '../../components/outpass/IdCardPreviewGrid';
+import { ApprovalHistoryTable } from '../../components/outpass/ApprovalHistoryTable';
 import { Alert, Badge, Spinner } from '../../components/ui/Primitives';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { api, extractApiError } from '../../lib/api';
@@ -327,6 +328,7 @@ export function OutpassDetailPage() {
                 </ul>
               </section>
             )}
+            <ApprovalHistoryTable history={data.approvalHistory || []} />
           </div>
 
           {/* Right: Timeline */}

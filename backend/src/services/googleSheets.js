@@ -17,6 +17,12 @@ const HEADER_ROW = [
   'Approved By',
   'OUT Time',
   'IN Time',
+  'Caretaker Decision',
+  'Warden Decision',
+  'Associate DSW Decision',
+  'DSW Decision',
+  'Escalation Details',
+  'Final Approval Status',
 ];
 
 let cachedSheetsClient = null;
@@ -121,10 +127,16 @@ function buildRow(data) {
     safeCell(data.approvedBy || ''), // K: Approved By
     safeCell(formatIST(data.outTime)), // L: OUT Time
     safeCell(formatIST(data.inTime)), // M: IN Time
+    safeCell(data.caretakerDecision || ''), // N: Caretaker Decision
+    safeCell(data.wardenDecision || ''), // O: Warden Decision
+    safeCell(data.associateDswDecision || ''), // P: Associate DSW Decision
+    safeCell(data.dswDecision || ''), // Q: DSW Decision
+    safeCell(data.escalationDetails || ''), // R: Escalation Details
+    safeCell(data.finalApprovalStatus || ''), // S: Final Approval Status
   ];
 }
 
-// Column map matching Row 1 headers A..M on the "Outpasses" tab
+// Column map matching Row 1 headers A..S on the "Outpasses" tab
 const UPDATE_COLUMNS = {
   studentId: 'B',
   studentName: 'C',
@@ -138,6 +150,12 @@ const UPDATE_COLUMNS = {
   approvedBy: 'K',
   outTime: 'L',
   inTime: 'M',
+  caretakerDecision: 'N',
+  wardenDecision: 'O',
+  associateDswDecision: 'P',
+  dswDecision: 'Q',
+  escalationDetails: 'R',
+  finalApprovalStatus: 'S',
 };
 
 const DATE_FIELDS = new Set(['fromDate', 'toDate', 'appliedAt', 'outTime', 'inTime']);
@@ -160,16 +178,16 @@ async function ensureSheetTab(sheets, spreadsheetId) {
     });
   }
 
-  // Write Row 1 headers if A1:M1 is empty
+  // Write Row 1 headers if A1:S1 is empty
   const existing = await sheets.spreadsheets.values.get({
     spreadsheetId,
-    range: `${sheetName}!A1:M1`,
+    range: `${sheetName}!A1:S1`,
   });
   const firstRow = existing.data.values?.[0] || [];
-  if (firstRow.length === 0) {
+  if (firstRow.length < HEADER_ROW.length) {
     await sheets.spreadsheets.values.update({
       spreadsheetId,
-      range: `${sheetName}!A1:M1`,
+      range: `${sheetName}!A1:S1`,
       valueInputOption: 'RAW',
       requestBody: { values: [HEADER_ROW] },
     });
@@ -187,7 +205,7 @@ async function addOutpassToSheet(data) {
 
   await sheets.spreadsheets.values.append({
     spreadsheetId,
-    range: `${sheetName}!A:M`,
+    range: `${sheetName}!A:S`,
     valueInputOption: 'RAW',
     insertDataOption: 'INSERT_ROWS',
     requestBody: { values: [buildRow(data)] },

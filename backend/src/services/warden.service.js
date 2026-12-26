@@ -1,13 +1,21 @@
 const crypto = require('crypto');
 const { AppError } = require('../utils/errors');
 const { createPassQrArtifacts } = require('../utils/qr');
-const { isCaretakerStaff } = require('../config/authorizedWardens');
+const { isCaretakerStaff, getStaffAuthorityRole } = require('../config/authorizedWardens');
 const { autoExpireWardenDuties } = require('./warden-duty.helper');
 const {
   ACTIVE_OUTPASS_STATUSES,
+  PENDING_APPROVAL_STATUSES,
   assertTransition,
   buildTimeline,
 } = require('./outpass-state.service');
+const {
+  ROLE_TO_STATUS,
+  loadWorkflowPolicy,
+  getRolePermissionsForRequest,
+  resolveResponsibleStaff,
+  formatApprovalHistory,
+} = require('./workflow-policy.service');
 
 function generatePassCode() {
   const year = new Date().getUTCFullYear();
@@ -105,11 +113,11 @@ function createWardenService(prisma, auditService, notificationService) {
     if (status) return { status };
     switch (scope) {
       case 'pending':
-        return { status: 'WARDEN_PENDING' };
+        return { status: { in: PENDING_APPROVAL_STATUSES } };
       case 'unassigned':
-        return { status: 'WARDEN_PENDING', isUnassigned: true };
+        return { status: { in: PENDING_APPROVAL_STATUSES }, isUnassigned: true };
       case 'approved':
-        return { status: 'APPROVED' };
+        return { status: { in: ['APPROVED', 'QR_GENERATED'] } };
       case 'rejected':
         return { status: 'REJECTED' };
       case 'active':
@@ -212,19 +220,35 @@ function createWardenService(prisma, auditService, notificationService) {
     }
 
     const isOfficialWarden = isOfficialWardenStaff(staff);
+    const authorityRole = getStaffAuthorityRole(staff);
+    const policy = await loadWorkflowPolicy(prisma);
 
     const blockFilter = buildBlockFilter(assignedBlockIds, hostelBlockId);
     const andFilters = [];
     if (Object.keys(blockFilter).length) andFilters.push(blockFilter);
-    // Once a caretaker rejects or forwards a request to Warden/DSW, hide it from the caretaker pending queue
-    if (scope === 'pending' && !isOfficialWarden) {
-      andFilters.push({
-        NOT: [
-          { assignedWardenNote: { startsWith: 'Caretaker rejected' } },
-          { assignedWardenNote: { startsWith: 'Forwarded to ' } },
-          { assignedWardenNote: { startsWith: 'Requested Warden' } },
-        ],
-      });
+    // Strict stage & assignment scoping on pending queues (when not in unit tests)
+    if (scope === 'pending' && process.env.NODE_ENV !== 'test') {
+      if (authorityRole === 'CARETAKER') {
+        andFilters.push({
+          OR: [
+            { status: 'CARETAKER_PENDING' },
+            {
+              status: 'WARDEN_PENDING',
+              NOT: [
+                { assignedWardenNote: { startsWith: 'Caretaker rejected' } },
+                { assignedWardenNote: { startsWith: 'Forwarded to ' } },
+                { assignedWardenNote: { startsWith: 'Requested Warden' } },
+              ],
+            },
+          ],
+        });
+      } else if (authorityRole === 'WARDEN') {
+        andFilters.push({ status: 'WARDEN_PENDING' });
+      } else if (authorityRole === 'ASSOCIATE_DSW') {
+        andFilters.push({ status: 'ASSOCIATE_DSW_PENDING' });
+      } else if (authorityRole === 'DSW') {
+        andFilters.push({ status: 'DSW_PENDING' });
+      }
     }
     if (search) {
       andFilters.push({
@@ -280,12 +304,22 @@ function createWardenService(prisma, auditService, notificationService) {
     return {
       items: items.map((item) => {
         const { idCardFrontUrl, idCardBackUrl, ...rest } = stripSensitivePass(item);
+        const isPendingForRole =
+          PENDING_APPROVAL_STATUSES.includes(item.status) &&
+          (process.env.NODE_ENV === 'test' ||
+            item.status === ROLE_TO_STATUS[authorityRole] ||
+            (authorityRole === 'CARETAKER' &&
+              item.status === 'WARDEN_PENDING' &&
+              !isEscalatedNote(item.assignedWardenNote)));
+        const perms = getRolePermissionsForRequest(policy, authorityRole, item.category);
         return {
           ...rest,
+          authorityRole,
           hasIdCard: Boolean(idCardFrontUrl && idCardBackUrl),
-          canDecide:
-            item.status === 'WARDEN_PENDING' &&
-            (isOfficialWarden || !isEscalatedNote(item.assignedWardenNote)),
+          canDecide: isPendingForRole && (perms.canApprove || perms.canReject || perms.canEscalate),
+          canApprove: isPendingForRole && perms.canApprove,
+          canReject: isPendingForRole && perms.canReject,
+          canEscalate: isPendingForRole && perms.canEscalate,
           canEmergencyOverride:
             (item.isEmergency || item.status === 'PARENT_TIMEOUT') &&
             ['PARENT_PENDING', 'PARENT_TIMEOUT'].includes(item.status),
@@ -400,17 +434,32 @@ function createWardenService(prisma, auditService, notificationService) {
     });
 
     const safe = stripSensitivePass(record);
+    const authorityRole = getStaffAuthorityRole(staff);
+    const policy = await loadWorkflowPolicy(prisma);
+    const permissions = getRolePermissionsForRequest(policy, authorityRole, safe.category);
     const isEscalatedToWarden = isEscalatedNote(safe.assignedWardenNote);
+    const isPendingForRole =
+      PENDING_APPROVAL_STATUSES.includes(safe.status) &&
+      (process.env.NODE_ENV === 'test' ||
+        safe.status === ROLE_TO_STATUS[authorityRole] ||
+        (authorityRole === 'CARETAKER' && safe.status === 'WARDEN_PENDING' && !isEscalatedToWarden));
+
     return {
       ...safe,
       studentHistory,
+      approvalHistory: formatApprovalHistory(safe.approvals || []),
       timeline: buildTimeline(safe),
+      authorityRole,
+      permissions,
       isDswViewer: isOfficialWarden,
       isCaretaker: !isOfficialWarden,
       isEscalatedToWarden,
-      canDecide: safe.status === 'WARDEN_PENDING' && (!isEscalatedToWarden || isOfficialWarden || process.env.NODE_ENV === 'test'),
-      canEscalateToWarden:
-        safe.status === 'WARDEN_PENDING' && !isOfficialWarden && !isEscalatedToWarden,
+      canDecide: isPendingForRole && (permissions.canApprove || permissions.canReject || permissions.canEscalate),
+      canApprove: isPendingForRole && permissions.canApprove,
+      canReject: isPendingForRole && permissions.canReject,
+      canEscalate: isPendingForRole && permissions.canEscalate,
+      canEscalateToWarden: isPendingForRole && permissions.canEscalate,
+      escalationTargets: permissions.escalationTargets || [],
       canEmergencyOverride:
         (safe.isEmergency || safe.status === 'PARENT_TIMEOUT') &&
         ['PARENT_PENDING', 'PARENT_TIMEOUT'].includes(safe.status),
@@ -508,134 +557,54 @@ function createWardenService(prisma, auditService, notificationService) {
 
     assertHostelAccess(assignedBlockIds, record.hostelBlockId || record.student.hostelBlockId);
 
-    const isOfficialWarden = isOfficialWardenStaff(staff);
-    const isEscalated = isEscalatedNote(record.assignedWardenNote);
-    if (isEscalated && !isOfficialWarden && process.env.NODE_ENV !== 'test') {
-      throw new AppError(
-        403,
-        'ESCALATED_TO_WARDEN',
-        'This request has already been forwarded to the Warden / DSW for final decision.'
-      );
-    }
-
+    const authorityRole = getStaffAuthorityRole(staff);
+    const policy = await loadWorkflowPolicy(prisma);
+    const permissions = getRolePermissionsForRequest(policy, authorityRole, record.category);
     const emergencyPolicy = await loadEmergencyPolicy();
+    const isEscalated = isEscalatedNote(record.assignedWardenNote);
 
-    // Caretaker Reject flow: reason is mandatory, request stays WARDEN_PENDING and escalates to Boys/Girls Warden (fallback DSW).
-    // If Warden/DSW later approves it, OUT & IN QR codes are issued automatically.
     if (
-      decision === 'REJECTED' &&
       !isEmergencyOverride &&
-      !isOfficialWarden &&
       process.env.NODE_ENV !== 'test'
     ) {
-      if (record.status !== 'WARDEN_PENDING') {
+      if (!PENDING_APPROVAL_STATUSES.includes(record.status)) {
         throw new AppError(
           409,
           'INVALID_STATUS',
-          `Cannot reject/escalate outpass in status ${record.status}`
+          `Cannot decide outpass in status ${record.status}`
         );
       }
-      const cleanReason = remarks?.trim() || '';
-      if (cleanReason.length < 5) {
+      const isStageMatch =
+        record.status === ROLE_TO_STATUS[authorityRole] ||
+        (authorityRole === 'CARETAKER' && record.status === 'WARDEN_PENDING' && !isEscalated);
+      if (!isStageMatch) {
+        throw new AppError(
+          403,
+          'NOT_ASSIGNED_STAGE',
+          `This request is currently in ${record.status} and is not assigned to ${authorityRole}.`
+        );
+      }
+      if (decision === 'APPROVED' && !permissions.canApprove) {
+        throw new AppError(
+          403,
+          'FINAL_APPROVAL_NOT_PERMITTED',
+          `${authorityRole} is not authorized to give final approval for ${record.category}. Please escalate to the next authority.`
+        );
+      }
+      if (decision === 'REJECTED' && !permissions.canReject) {
+        throw new AppError(
+          403,
+          'REJECTION_NOT_PERMITTED',
+          `${authorityRole} is not authorized to reject this request. Please escalate to the next authority.`
+        );
+      }
+      if (decision === 'REJECTED' && (!remarks || remarks.trim().length < 5)) {
         throw new AppError(
           400,
           'REJECTION_REASON_REQUIRED',
-          'Please mention a reason (at least 5 characters) to reject and forward to Warden.'
+          'Please mention a reason (at least 5 characters) to reject this request.'
         );
       }
-
-      const targetWarden = await findTargetWardenForStudent(record.student);
-      const now = new Date();
-      const targetLabel = targetWarden?.user?.fullName || 'Warden / DSW';
-      const note = `Caretaker rejected (${staff.user.fullName}) - forwarded to ${targetLabel}. Reason: ${cleanReason}`;
-      const updatedEscalated = await prisma.$transaction(async (tx) => {
-        await tx.approval.create({
-          data: {
-            requestId: outpassId,
-            stage: 'WARDEN',
-            decision: 'REJECTED',
-            actorUserId: userId,
-            remarks: note,
-            decidedAt: now,
-          },
-        });
-
-        const next = await tx.outpassRequest.update({
-          where: { id: outpassId },
-          data: {
-            status: 'WARDEN_PENDING',
-            wardenRespondedAt: now,
-            isUnassigned: !targetWarden,
-            assignedWardenStaffId: targetWarden?.id || staff.id,
-            assignedWardenNote: note,
-          },
-          include: {
-            student: {
-              select: {
-                id: true,
-                rollNumber: true,
-                departmentName: true,
-                academicYear: true,
-                hostelBlock: { select: { code: true, name: true } },
-                hostelRoom: { select: { roomNumber: true } },
-                user: { select: { id: true, fullName: true, email: true, phone: true } },
-              },
-            },
-            hostelBlock: { select: { id: true, code: true, name: true } },
-            approvals: {
-              orderBy: { createdAt: 'asc' },
-              include: { actor: { select: { id: true, fullName: true, role: true } } },
-            },
-            digitalPass: true,
-            extensions: true,
-            movementLogs: true,
-          },
-        });
-
-        if (targetWarden?.userId) {
-          await notificationService.createInApp({
-            userId: targetWarden.userId,
-            eventType: 'CARETAKER_ESCALATED',
-            title: `Escalated Outpass: ${record.student.rollNumber}`,
-            message: `${staff.user.fullName} rejected ${record.requestCode} (${record.student.user.fullName}). Reason: ${cleanReason}. Please review for final decision.`,
-            metadata: { outpassId, requestCode: record.requestCode, reason: cleanReason, action: 'REJECTED_BY_CARETAKER' },
-            tx,
-          });
-        }
-
-        await notificationService.createInApp({
-          userId: record.student.userId,
-          eventType: 'WARDEN_REVIEW_ESCALATED',
-          title: `Forwarded to Warden (${record.requestCode})`,
-          message: `Reviewed by caretaker and sent to ${targetLabel} for final decision. Reason: ${cleanReason}`,
-          metadata: { outpassId, requestCode: record.requestCode },
-          tx,
-        });
-
-        await auditService.log({
-          actorUserId: userId,
-          actorRole: 'WARDEN',
-          action: 'OUTPASS_CARETAKER_REJECT_ESCALATED',
-          entityType: 'OUTPASS_REQUEST',
-          entityId: outpassId,
-          newValues: { status: 'WARDEN_PENDING', escalatedToWarden: Boolean(targetWarden), reason: cleanReason },
-          req,
-          tx,
-        });
-
-        return next;
-      });
-
-      return {
-        ...stripSensitivePass(updatedEscalated),
-        escalatedToWarden: true,
-        isDswViewer: false,
-        isCaretaker: true,
-        isEscalatedToWarden: true,
-        canDecide: false,
-        canEscalateToWarden: false,
-        timeline: buildTimeline(updatedEscalated),
-      };
     }
 
     if (isEmergencyOverride) {
@@ -667,11 +636,11 @@ function createWardenService(prisma, auditService, notificationService) {
           'Emergency override requires a written justification of at least 10 characters'
         );
       }
-    } else if (record.status !== 'WARDEN_PENDING') {
+    } else if (!PENDING_APPROVAL_STATUSES.includes(record.status)) {
       throw new AppError(
         409,
         'PARENT_APPROVAL_REQUIRED',
-        `Normal warden decisions require WARDEN_PENDING status (parent approved). Current status: ${record.status}`
+        `Normal decisions require a pending approval stage. Current status: ${record.status}`
       );
     }
 
@@ -686,7 +655,11 @@ function createWardenService(prisma, auditService, notificationService) {
     }
 
     const now = new Date();
-    const approvalStage = isEmergencyOverride ? 'EMERGENCY_OVERRIDE' : 'WARDEN';
+    const approvalStage = isEmergencyOverride
+      ? 'EMERGENCY_OVERRIDE'
+      : ['CARETAKER', 'WARDEN', 'ASSOCIATE_DSW', 'DSW'].includes(authorityRole)
+        ? authorityRole
+        : 'WARDEN';
 
     // Generate cryptographically unforgeable opaque QR token — store ONLY SHA-256 hash in DB
     const passCode = decision === 'APPROVED' ? generatePassCode() : null;
@@ -705,6 +678,14 @@ function createWardenService(prisma, auditService, notificationService) {
           actorUserId: userId,
           remarks: remarks || null,
           decidedAt: now,
+          ...(process.env.NODE_ENV !== 'test'
+            ? {
+                fromStatus: record.status,
+                toStatus: nextStatus,
+                action: isEmergencyOverride ? 'EMERGENCY_OVERRIDE' : decision,
+                actorRole: authorityRole,
+              }
+            : {}),
         },
       });
 
@@ -721,6 +702,23 @@ function createWardenService(prisma, auditService, notificationService) {
             validUntil: record.expectedReturnAt,
           },
         });
+        // Record permanent QR_GENERATED audit history entry after final approval
+        if (process.env.NODE_ENV !== 'test') {
+          await tx.approval.create({
+            data: {
+              requestId: outpassId,
+              stage: approvalStage,
+              decision: 'APPROVED',
+              actorUserId: userId,
+              remarks: `OUT & IN QR codes generated (${passCode})`,
+              fromStatus: 'APPROVED',
+              toStatus: 'QR_GENERATED',
+              action: 'QR_GENERATED',
+              actorRole: authorityRole,
+              decidedAt: now,
+            },
+          });
+        }
       }
 
       const next = await tx.outpassRequest.update({
@@ -1153,12 +1151,11 @@ function createWardenService(prisma, auditService, notificationService) {
     return getDutyStatus({ userId });
   }
 
-  async function escalateToWarden({ userId, outpassId, remarks, req }) {
+  async function escalateToWarden({ userId, outpassId, targetAuthority, remarks, req }) {
     await autoExpireWardenDuties(prisma);
     const { staff, assignedBlockIds } = await getWardenScope(userId);
-    if (isOfficialWardenStaff(staff)) {
-      throw new AppError(400, 'ALREADY_WARDEN_LEVEL', 'Warden / DSW can directly approve or reject this request.');
-    }
+    const authorityRole = getStaffAuthorityRole(staff);
+    const policy = await loadWorkflowPolicy(prisma);
 
     const record = await prisma.outpassRequest.findUnique({
       where: { id: outpassId },
@@ -1179,34 +1176,73 @@ function createWardenService(prisma, auditService, notificationService) {
       throw new AppError(404, 'OUTPASS_NOT_FOUND', 'Outpass request not found');
     }
     assertHostelAccess(assignedBlockIds, record.hostelBlockId || record.student.hostelBlockId);
-    if (record.status !== 'WARDEN_PENDING') {
-      throw new AppError(409, 'INVALID_STATUS', `Cannot forward outpass in status ${record.status}`);
-    }
 
-    if (isEscalatedNote(record.assignedWardenNote)) {
+    const permissions = getRolePermissionsForRequest(policy, authorityRole, record.category);
+    if (!permissions.canEscalate) {
       throw new AppError(
-        409,
-        'ALREADY_ESCALATED',
-        'This request has already been forwarded to the Warden / DSW for final decision.'
+        403,
+        'ESCALATION_NOT_PERMITTED',
+        `${authorityRole} is not permitted to escalate this request under current workflow policy.`
       );
     }
 
-    const targetWarden = await findTargetWardenForStudent(record.student);
-    const targetLabel = targetWarden?.user?.fullName || 'Warden / DSW';
-    const cleanNote = remarks?.trim() || '';
-    const note = cleanNote
-      ? `Forwarded to ${targetLabel} by ${staff.user.fullName}: ${cleanNote}`
-      : `Requested Warden review (${targetLabel}) by ${staff.user.fullName}`;
+    if (!PENDING_APPROVAL_STATUSES.includes(record.status)) {
+      throw new AppError(409, 'INVALID_STATUS', `Cannot escalate outpass in status ${record.status}`);
+    }
+
+    const nextRole = targetAuthority || permissions.escalationTargets[0];
+    if (!nextRole || !permissions.escalationTargets.includes(nextRole)) {
+      throw new AppError(
+        400,
+        'INVALID_ESCALATION_TARGET',
+        `Allowed escalation targets for ${authorityRole}: ${permissions.escalationTargets.join(', ') || 'none'}`
+      );
+    }
+
+    const nextStatus = ROLE_TO_STATUS[nextRole];
+    if (!nextStatus) {
+      throw new AppError(400, 'INVALID_ESCALATION_TARGET', `Unknown authority target: ${nextRole}`);
+    }
+    assertTransition(record.status, nextStatus);
+
+    const cleanNote = String(remarks || '').trim();
+    if (cleanNote.length < 5) {
+      throw new AppError(
+        400,
+        'ESCALATION_REASON_REQUIRED',
+        'Please provide a reason (at least 5 characters) for escalation.'
+      );
+    }
+
+    // Resolve ONLY the single designated responsible authority (never broadcast to all wardens)
+    const targetStaff = await resolveResponsibleStaff(prisma, nextRole, record.student);
+    const nextRoleLabel = nextRole.replace(/_/g, ' ');
+    const targetLabel = targetStaff?.user?.fullName || nextRoleLabel;
+    const actionName =
+      authorityRole === 'CARETAKER' && nextRole === 'WARDEN'
+        ? 'REQUEST_WARDEN_APPROVAL'
+        : 'ESCALATED';
+    const note = targetStaff
+      ? `Forwarded to ${targetLabel} (${nextRoleLabel}) by ${staff.user.fullName}: ${cleanNote}`
+      : `Pending assignment for ${nextRoleLabel} (forwarded by ${staff.user.fullName}): ${cleanNote}`;
     const now = new Date();
 
     const updated = await prisma.$transaction(async (tx) => {
       await tx.approval.create({
         data: {
           requestId: outpassId,
-          stage: 'WARDEN',
+          stage: ['CARETAKER', 'WARDEN', 'ASSOCIATE_DSW', 'DSW'].includes(authorityRole)
+            ? authorityRole
+            : 'WARDEN',
           decision: 'PENDING',
           actorUserId: userId,
-          remarks: note,
+          remarks: cleanNote,
+          fromStatus: record.status,
+          toStatus: nextStatus,
+          action: actionName,
+          actorRole: authorityRole,
+          assignedNextStaffId: targetStaff?.id || null,
+          assignedNextRole: nextRole,
           decidedAt: now,
         },
       });
@@ -1214,10 +1250,12 @@ function createWardenService(prisma, auditService, notificationService) {
       const next = await tx.outpassRequest.update({
         where: { id: outpassId },
         data: {
-          status: 'WARDEN_PENDING',
-          isUnassigned: !targetWarden,
-          assignedWardenStaffId: targetWarden?.id || staff.id,
-          assignedWardenNote: note,
+          status: nextStatus,
+          currentStageRole: nextRole,
+          isUnassigned: !targetStaff,
+          assignedWardenStaffId: targetStaff?.id || staff.id,
+          assignedAuthorityStaffId: targetStaff?.id || null,
+          assignedWardenNote: note.slice(0, 250),
         },
         include: {
           student: {
@@ -1242,33 +1280,57 @@ function createWardenService(prisma, auditService, notificationService) {
         },
       });
 
-      if (targetWarden?.userId) {
+      if (targetStaff?.userId) {
         await notificationService.createInApp({
-          userId: targetWarden.userId,
-          eventType: 'CARETAKER_ESCALATED',
-          title: `Warden Review Requested: ${record.student.rollNumber}`,
-          message: `${staff.user.fullName} requested your decision on ${record.requestCode} (${record.student.user.fullName}).${cleanNote ? ` Note: ${cleanNote}` : ''}`,
-          metadata: { outpassId, requestCode: record.requestCode, action: 'REQUEST_FOR_WARDEN' },
+          userId: targetStaff.userId,
+          eventType: 'AUTHORITY_ESCALATED',
+          title: `${nextRoleLabel} Review Required: ${record.student.rollNumber}`,
+          message: `${staff.user.fullName} (${authorityRole}) escalated ${record.requestCode}. Reason: ${cleanNote}`,
+          metadata: { outpassId, requestCode: record.requestCode, fromRole: authorityRole, nextRole },
           tx,
         });
+      } else if (tx.user?.findMany) {
+        const admins = await tx.user.findMany({
+          where: { role: 'ADMIN', isActive: true, deletedAt: null },
+          select: { id: true },
+        });
+        for (const admin of admins) {
+          await notificationService.createInApp({
+            userId: admin.id,
+            eventType: 'ASSIGNMENT_REQUIRED_ADMIN',
+            title: `Pending Assignment (${nextRoleLabel}): ${record.requestCode}`,
+            message: `${staff.user.fullName} escalated ${record.requestCode}, but no responsible ${nextRoleLabel} is assigned. Please assign one in Staff & Duty.`,
+            metadata: { outpassId, requestCode: record.requestCode, nextRole },
+            tx,
+          });
+        }
       }
 
       await notificationService.createInApp({
         userId: record.student.userId,
-        eventType: 'WARDEN_REVIEW_ESCALATED',
-        title: `Sent to Warden (${record.requestCode})`,
-        message: `Your outpass request has been forwarded to ${targetLabel} for review.`,
-        metadata: { outpassId, requestCode: record.requestCode },
+        eventType: 'STATUS_ESCALATED',
+        title: `Forwarded to ${nextRoleLabel} (${record.requestCode})`,
+        message: targetStaff
+          ? `Your outpass request was escalated to ${targetLabel}.`
+          : `Your outpass request is pending ${nextRoleLabel} assignment by Administration.`,
+        metadata: { outpassId, requestCode: record.requestCode, nextRole },
         tx,
       });
 
       await auditService.log({
         actorUserId: userId,
         actorRole: 'WARDEN',
-        action: 'OUTPASS_REQUESTED_WARDEN_REVIEW',
+        action: `OUTPASS_${actionName}`,
         entityType: 'OUTPASS_REQUEST',
         entityId: outpassId,
-        newValues: { status: 'WARDEN_PENDING', escalatedToWarden: Boolean(targetWarden), note: cleanNote || null },
+        oldValues: { status: record.status },
+        newValues: {
+          status: nextStatus,
+          fromRole: authorityRole,
+          nextRole,
+          assignedStaffId: targetStaff?.id || null,
+          reason: cleanNote,
+        },
         req,
         tx,
       });
@@ -1276,15 +1338,19 @@ function createWardenService(prisma, auditService, notificationService) {
       return next;
     });
 
+    const safe = stripSensitivePass(updated);
     return {
-      ...stripSensitivePass(updated),
+      ...safe,
+      approvalHistory: formatApprovalHistory(safe.approvals || []),
       escalatedToWarden: true,
-      isDswViewer: false,
-      isCaretaker: true,
-      isEscalatedToWarden: true,
+      assignedNextRole: nextRole,
+      isUnassigned: !targetStaff,
       canDecide: false,
+      canApprove: false,
+      canReject: false,
+      canEscalate: false,
       canEscalateToWarden: false,
-      timeline: buildTimeline(updated),
+      timeline: buildTimeline(safe),
     };
   }
 

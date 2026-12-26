@@ -121,6 +121,38 @@ const reportsQuerySchema = z.object({
   isSuccess: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
 });
 
+const AUTHORITY_ROLES = ['CARETAKER', 'WARDEN', 'ASSOCIATE_DSW', 'DSW'];
+
+const rolePolicySchema = z.object({
+  canApprove: z.boolean().optional(),
+  canReject: z.boolean().optional(),
+  canEscalate: z.boolean().optional(),
+  escalationTargets: z.array(z.enum(AUTHORITY_ROLES)).optional(),
+  isFinalApprover: z.boolean().optional(),
+});
+
+const workflowPolicySchema = z.object({
+  initialStage: z.enum(AUTHORITY_ROLES).optional(),
+  roles: z.record(z.enum(AUTHORITY_ROLES), rolePolicySchema).optional(),
+  categoryOverrides: z
+    .record(
+      z.enum(OUTPASS_CATEGORIES),
+      z.object({
+        requireAdditionalApproval: z.boolean().optional(),
+        finalApproverRoles: z.array(z.enum(AUTHORITY_ROLES)).optional(),
+      })
+    )
+    .optional(),
+  allowWardenSelfDutyUpdate: z.boolean().optional(),
+});
+
+const responsibleAuthoritiesSchema = z.object({
+  boysWardenStaffId: z.string().uuid().nullable().optional().or(z.literal('')),
+  girlsWardenStaffId: z.string().uuid().nullable().optional().or(z.literal('')),
+  associateDswStaffId: z.string().uuid().nullable().optional().or(z.literal('')),
+  dswStaffId: z.string().uuid().nullable().optional().or(z.literal('')),
+});
+
 module.exports = {
   createUserSchema,
   updateUserSchema,
@@ -135,5 +167,7 @@ module.exports = {
   createStaffAssignmentSchema,
   upsertSettingSchema,
   createHolidaySchema,
+  workflowPolicySchema,
+  responsibleAuthoritiesSchema,
   reportsQuerySchema,
 };

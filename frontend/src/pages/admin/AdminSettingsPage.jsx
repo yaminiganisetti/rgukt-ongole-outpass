@@ -1,12 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CalendarDays, Clock, Settings, Trash2 } from 'lucide-react';
+import { CalendarDays, Clock, Settings, ShieldCheck, Trash2 } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
 import { Alert, Spinner } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
 
+const WORKFLOW_ROLES = ['CARETAKER', 'WARDEN', 'ASSOCIATE_DSW', 'DSW'];
+const WORKFLOW_ROLE_LABELS = {
+  CARETAKER: 'Caretaker',
+  WARDEN: 'Warden',
+  ASSOCIATE_DSW: 'Associate DSW',
+  DSW: 'DSW',
+};
+
 export function AdminSettingsPage() {
   const [settings, setSettings] = useState([]);
   const [holidays, setHolidays] = useState([]);
+  const [workflowPolicy, setWorkflowPolicy] = useState(null);
+  const [savingPolicy, setSavingPolicy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
@@ -17,15 +27,62 @@ export function AdminSettingsPage() {
     setLoading(true);
     setError('');
     try {
-      const [s, h] = await Promise.all([api.get('/admin/settings'), api.get('/admin/holidays')]);
+      const [s, h, wp] = await Promise.all([
+        api.get('/admin/settings'),
+        api.get('/admin/holidays'),
+        api.get('/admin/workflow-policy'),
+      ]);
       setSettings(s.data?.data || []);
       setHolidays(h.data?.data || []);
+      setWorkflowPolicy(wp.data?.data || null);
     } catch (err) {
       setError(extractApiError(err, 'Unable to load settings.'));
     } finally {
       setLoading(false);
     }
   }, []);
+
+  async function saveWorkflowPolicy() {
+    if (!workflowPolicy) return;
+    setSavingPolicy(true);
+    setError('');
+    setFeedback('');
+    try {
+      const res = await api.put('/admin/workflow-policy', workflowPolicy);
+      setWorkflowPolicy(res.data?.data || workflowPolicy);
+      setFeedback('Approval workflow policy saved.');
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to save workflow policy.'));
+    } finally {
+      setSavingPolicy(false);
+    }
+  }
+
+  function updateRoleFlag(role, field, value) {
+    setWorkflowPolicy((prev) => ({
+      ...prev,
+      roles: {
+        ...prev.roles,
+        [role]: { ...prev.roles[role], [field]: value },
+      },
+    }));
+  }
+
+  function toggleEscalationTarget(role, target) {
+    setWorkflowPolicy((prev) => {
+      const current = prev.roles[role]?.escalationTargets || [];
+      const next = current.includes(target)
+        ? current.filter((t) => t !== target)
+        : [...current, target];
+      return {
+        ...prev,
+        roles: {
+          ...prev.roles,
+          [role]: { ...prev.roles[role], escalationTargets: next },
+        },
+      };
+    });
+  }
 
   useEffect(() => { loadAll(); }, [loadAll]);
 
@@ -99,7 +156,94 @@ export function AdminSettingsPage() {
       {loading ? (
         <div className="py-16 flex justify-center"><Spinner size="lg" /></div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="space-y-6">
+          {/* Configurable Approval Workflow Policy */}
+          {workflowPolicy && (
+            <section className="card-panel p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="h-5 w-5 text-brand-700" />
+                  <h2 className="text-base font-semibold text-slate-900">Approval Workflow Policy</h2>
+                </div>
+                <div className="flex items-center gap-3">
+                  <label className="text-xs text-surface-muted flex items-center gap-2">
+                    <span>Initial Stage</span>
+                    <select
+                      className="input-field py-1 px-2 text-xs w-40"
+                      value={workflowPolicy.initialStage}
+                      onChange={(e) => setWorkflowPolicy((p) => ({ ...p, initialStage: e.target.value }))}
+                    >
+                      {WORKFLOW_ROLES.map((r) => (
+                        <option key={r} value={r}>{WORKFLOW_ROLE_LABELS[r]}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button type="button" disabled={savingPolicy} onClick={saveWorkflowPolicy} className="btn-primary py-1.5 px-3 text-xs">
+                    {savingPolicy ? 'Saving...' : 'Save Policy'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="text-[11px] uppercase tracking-wide text-surface-muted border-b border-surface-border">
+                    <tr>
+                      <th className="py-2 pr-3 font-medium">Role</th>
+                      <th className="py-2 pr-3 font-medium">Approve</th>
+                      <th className="py-2 pr-3 font-medium">Final</th>
+                      <th className="py-2 pr-3 font-medium">Reject</th>
+                      <th className="py-2 pr-3 font-medium">Escalate</th>
+                      <th className="py-2 font-medium">Escalation Targets</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-surface-border">
+                    {WORKFLOW_ROLES.map((role) => {
+                      const cfg = workflowPolicy.roles?.[role] || {};
+                      return (
+                        <tr key={role}>
+                          <td className="py-2.5 pr-3 font-semibold text-slate-900 whitespace-nowrap">
+                            {WORKFLOW_ROLE_LABELS[role]}
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            <input type="checkbox" className="accent-brand-700" checked={Boolean(cfg.canApprove)} onChange={(e) => updateRoleFlag(role, 'canApprove', e.target.checked)} />
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            <input type="checkbox" className="accent-brand-700" checked={Boolean(cfg.isFinalApprover)} onChange={(e) => updateRoleFlag(role, 'isFinalApprover', e.target.checked)} />
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            <input type="checkbox" className="accent-brand-700" checked={Boolean(cfg.canReject)} onChange={(e) => updateRoleFlag(role, 'canReject', e.target.checked)} />
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            <input type="checkbox" className="accent-brand-700" checked={Boolean(cfg.canEscalate)} onChange={(e) => updateRoleFlag(role, 'canEscalate', e.target.checked)} />
+                          </td>
+                          <td className="py-2.5">
+                            <div className="flex flex-wrap gap-2">
+                              {WORKFLOW_ROLES.filter((t) => t !== role).map((target) => {
+                                const active = (cfg.escalationTargets || []).includes(target);
+                                return (
+                                  <label key={target} className="inline-flex items-center gap-1 text-[11px] text-slate-700">
+                                    <input
+                                      type="checkbox"
+                                      className="accent-brand-700"
+                                      checked={active}
+                                      onChange={() => toggleEscalationTarget(role, target)}
+                                    />
+                                    <span>{WORKFLOW_ROLE_LABELS[target]}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Institutional Policies */}
           <section className="card-panel p-6 space-y-4">
             <div className="flex items-center gap-2">
@@ -144,6 +288,7 @@ export function AdminSettingsPage() {
               ))}
             </ul>
           </section>
+          </div>
         </div>
       )}
     </AppShell>

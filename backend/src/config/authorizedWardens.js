@@ -21,12 +21,20 @@ const AUTHORIZED_WARDENS = Object.freeze([
     designation: 'Girls Hostel Wardens (E2, E3, E4)',
   },
   {
+    employeeCode: 'ADSW-01',
+    fullName: 'Associate Dean Student Welfare',
+    email: 'associatedsw@rguktong.ac.in',
+    department: 'Student Welfare',
+    studentGender: 'ALL',
+    designation: 'Associate Dean Student Welfare (i/c)',
+  },
+  {
     employeeCode: 'DSW-01',
     fullName: 'Dean & Associate Dean Student Welfare',
     email: 'dsw@rguktong.ac.in',
     department: 'Student Welfare',
     studentGender: 'ALL',
-    designation: 'Dean & Associate Dean Student Welfare (i/c)',
+    designation: 'Dean Student Welfare (i/c)',
   },
 ]);
 
@@ -96,6 +104,14 @@ function isCaretakerStaff(staff) {
   return String(staff?.employeeCode || '').toUpperCase().startsWith('CT-');
 }
 
+function getStaffAuthorityRole(staff) {
+  const code = String(staff?.employeeCode || '').toUpperCase();
+  if (code.startsWith('CT-')) return 'CARETAKER';
+  if (code.startsWith('ADSW')) return 'ASSOCIATE_DSW';
+  if (code.startsWith('DSW')) return 'DSW';
+  return 'WARDEN';
+}
+
 function isOfficialWardenEmail(email) {
   return Boolean(findAuthorizedWardenByEmail(email));
 }
@@ -115,6 +131,7 @@ module.exports = {
   findAuthorizedWardenByName,
   isOnOfficialWardenRoster,
   isCaretakerStaff,
+  getStaffAuthorityRole,
   isOfficialWardenEmail,
   isAuthorizedWardenUser,
 };
