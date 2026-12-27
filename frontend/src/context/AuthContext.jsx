@@ -99,6 +99,24 @@ export function AuthProvider({ children }) {
     return payload.user;
   }, []);
 
+  const loginWithGoogle = useCallback(async ({ credential, portalRole }) => {
+    const res = await api.post(
+      '/auth/google',
+      {
+        credential,
+        ...(portalRole ? { portalRole } : {}),
+      },
+      { _skipRefresh: true }
+    );
+    const payload = res.data?.data;
+    clearQueryCache();
+    setAccessToken(payload.accessToken);
+    setUser(payload.user);
+    setSessionId(payload.sessionId || null);
+    setSessionHint(true);
+    return payload.user;
+  }, []);
+
   const registerStudent = useCallback(async (values) => {
     const res = await api.post('/auth/register', values, { _skipRefresh: true });
     const payload = res.data?.data;
@@ -137,11 +155,12 @@ export function AuthProvider({ children }) {
       initializing,
       isAuthenticated: Boolean(user),
       login,
+      loginWithGoogle,
       registerStudent,
       logout,
       reloadProfile,
     }),
-    [user, sessionId, initializing, login, registerStudent, logout, reloadProfile]
+    [user, sessionId, initializing, login, loginWithGoogle, registerStudent, logout, reloadProfile]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -71,6 +71,27 @@ function createAuthController(authService) {
         return next(err);
       }
     },
+    async googleConfig(_req, res, next) {
+      try {
+        const config = authService.getGoogleConfig();
+        return sendSuccess(res, config, 'Google sign-in configuration');
+      } catch (err) {
+        return next(err);
+      }
+    },
+    async googleLogin(req, res, next) {
+      try {
+        const result = await authService.loginWithGoogle({
+          credential: req.body.credential,
+          portalRole: req.body.portalRole,
+          req,
+        });
+        setRefreshCookie(res, result.refreshToken);
+        return sendSuccess(res, { accessToken: result.accessToken, sessionId: result.sessionId, user: result.user }, 'Signed in with Google');
+      } catch (err) {
+        return next(err);
+      }
+    },
     async refresh(req, res, next) {
       try {
         const result = await authService.refresh({ refreshToken: readRefreshCookie(req), req });

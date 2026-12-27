@@ -1,0 +1,104 @@
+import { useEffect, useRef, useState } from 'react';
+import { api } from '../../lib/api';
+
+let cachedClientIdPromise = null;
+let gsiScriptPromise = null;
+
+function loadGoogleClientId() {
+  const envClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
+  if (envClientId) return Promise.resolve(envClientId);
+
+  if (!cachedClientIdPromise) {
+    cachedClientIdPromise = api
+      .get('/auth/google-config', { _skipRefresh: true })
+      .then((res) => (res.data?.data?.enabled ? res.data.data.clientId : null))
+      .catch(() => null);
+  }
+  return cachedClientIdPromise;
+}
+
+function loadGsiScript() {
+  if (window.google?.accounts?.id) return Promise.resolve(true);
+  if (!gsiScriptPromise) {
+    gsiScriptPromise = new Promise((resolve) => {
+      const existing = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+      if (existing) {
+        existing.addEventListener('load', () => resolve(true), { once: true });
+        existing.addEventListener('error', () => resolve(false), { once: true });
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true;
+      script.defer = true;
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+      document.head.appendChild(script);
+    });
+  }
+  return gsiScriptPromise;
+}
+
+export function GoogleSignInButton({ onCredential, disabled = false }) {
+  const containerRef = useRef(null);
+  const callbackRef = useRef(onCredential);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    callbackRef.current = onCredential;
+  }, [onCredential]);
+
+  useEffect(() => {
+    let active = true;
+    async function init() {
+      const clientId = await loadGoogleClientId();
+      if (!active || !clientId) return;
+      const loaded = await loadGsiScript();
+      if (!active || !loaded || !window.google?.accounts?.id || !containerRef.current) return;
+
+      window.google.accounts.id.initialize({
+        client_id: clientId,
+        callback: (response) => {
+          if (response?.credential && typeof callbackRef.current === 'function') {
+            callbackRef.current(response.credential);
+          }
+        },
+        ux_mode: 'popup',
+        auto_select: false,
+      });
+
+      containerRef.current.innerHTML = '';
+      const width = Math.max(240, Math.min(360, containerRef.current.clientWidth || 320));
+      window.google.accounts.id.renderButton(containerRef.current, {
+        type: 'standard',
+        theme: 'outline',
+        size: 'large',
+        text: 'signin_with',
+        shape: 'rectangular',
+        logo_alignment: 'left',
+        width,
+      });
+      setReady(true);
+    }
+    init();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return (
+    <div className={ready ? 'mt-4' : 'hidden'}>
+      <div className="relative mb-3.5 flex items-center justify-center">
+        <div className="w-full border-t border-surface-border" />
+        <span className="absolute bg-white px-3 text-[11px] font-medium uppercase tracking-wider text-surface-muted">
+          or
+        </span>
+      </div>
+      <div
+        className={`flex justify-center ${disabled ? 'pointer-events-none opacity-60' : ''}`}
+      >
+        <div ref={containerRef} className="w-full flex justify-center min-h-[44px]" />
+      </div>
+    </div>
+  );
+}

@@ -34,6 +34,7 @@ import {
 } from '../lib/phoneOcr';
 import { scanIdCardSmart, scanUndertakingSmart } from '../lib/documentScanner';
 import { CameraCaptureModal } from '../components/ui/CameraCaptureModal';
+import { GoogleSignInButton } from '../components/auth/GoogleSignInButton';
 import {
   ACADEMIC_YEAR_OPTIONS,
   loginSchema,
@@ -79,7 +80,8 @@ const ADMIN_ROLE_TAB = {
 const ALL_ROLE_TABS = [...PRIMARY_ROLE_TABS, ADMIN_ROLE_TAB];
 
 export function LoginPage() {
-  const { login, registerStudent } = useAuth();
+  const { login, loginWithGoogle, registerStudent } = useAuth();
+  const [googleLoading, setGoogleLoading] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const [selectedRole, setSelectedRole] = useState('STUDENT');
@@ -316,6 +318,29 @@ export function LoginPage() {
       navigate(target, { replace: true });
     } catch (err) {
       setServerError(extractApiError(err, 'Unable to sign in. Please verify your credentials.'));
+    }
+  }
+
+  async function handleGoogleCredential(credential) {
+    setServerError('');
+    setGoogleLoading(true);
+    try {
+      const user = await loginWithGoogle({
+        credential,
+        portalRole: selectedRole,
+      });
+      const from = location.state?.from;
+      const target =
+        from && from !== '/login' && from !== '/unauthorized'
+          ? from
+          : getRoleHomePath(user.role);
+      navigate(target, { replace: true });
+    } catch (err) {
+      setServerError(
+        extractApiError(err, 'Unable to sign in with Google. Please try again.')
+      );
+    } finally {
+      setGoogleLoading(false);
     }
   }
 
@@ -1239,7 +1264,7 @@ export function LoginPage() {
 
                 <button
                   type="submit"
-                  disabled={loginForm.formState.isSubmitting}
+                  disabled={loginForm.formState.isSubmitting || googleLoading}
                   className="btn-primary w-full py-2.5 text-sm font-semibold mt-2"
                 >
                   {loginForm.formState.isSubmitting ? (
@@ -1251,6 +1276,11 @@ export function LoginPage() {
                     'Sign in'
                   )}
                 </button>
+
+                <GoogleSignInButton
+                  onCredential={handleGoogleCredential}
+                  disabled={loginForm.formState.isSubmitting || googleLoading}
+                />
               </form>
             )}
 

@@ -31,6 +31,11 @@ const loginSchema = z
     message: 'College ID or email address is required',
   });
 
+const googleLoginSchema = z.object({
+  credential: z.string().trim().min(20, 'Google credential is required').max(4096),
+  portalRole: z.enum(['STUDENT', 'WARDEN', 'SECURITY', 'ADMIN']).optional(),
+});
+
 const ACADEMIC_YEARS = ['PUC-1', 'PUC-2', 'E1', 'E2', 'E3', 'E4'];
 const MAX_DOC_DATA_URL_LENGTH = 1_200_000;
 const documentImageSchema = z
@@ -199,6 +204,7 @@ module.exports = {
   PHONE_REGEX,
   passwordPolicy,
   loginSchema,
+  googleLoginSchema,
   registerStudentSchema,
   registerStaffSchema,
   scanDocumentSchema,

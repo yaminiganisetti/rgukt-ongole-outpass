@@ -1,6 +1,6 @@
 const express = require('express');
 const { validate } = require('../middleware/validate');
-const { loginSchema, registerStudentSchema, registerStaffSchema, scanDocumentSchema, forgotPasswordSchema, verifyResetOtpSchema, resetPasswordSchema, changePasswordSchema, updateMyProfileSchema, uuidParamSchema } = require('../validators/auth.validators');
+const { loginSchema, googleLoginSchema, registerStudentSchema, registerStaffSchema, scanDocumentSchema, forgotPasswordSchema, verifyResetOtpSchema, resetPasswordSchema, changePasswordSchema, updateMyProfileSchema, uuidParamSchema } = require('../validators/auth.validators');
 
 function createAuthRouter({ controller, authenticate, limiters }) {
   const router = express.Router();
@@ -10,6 +10,8 @@ function createAuthRouter({ controller, authenticate, limiters }) {
   router.post('/register-staff', limiters.loginLimiter, validate(registerStaffSchema), controller.registerStaff);
   router.post('/scan-document', limiters.scanLimiter, validate(scanDocumentSchema), controller.scanDocument);
   router.post('/login', limiters.loginLimiter, validate(loginSchema), controller.login);
+  router.get('/google-config', controller.googleConfig);
+  router.post('/google', limiters.loginLimiter, validate(googleLoginSchema), controller.googleLogin);
   router.post('/refresh', controller.refresh);
   router.post('/logout', controller.logout);
   router.post('/forgot-password', limiters.passwordResetLimiter, validate(forgotPasswordSchema), controller.forgotPassword);

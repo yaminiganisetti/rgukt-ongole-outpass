@@ -18,6 +18,7 @@ const {
   STUDENT_EMAIL_REGEX,
   PHONE_REGEX,
 } = require('../validators/auth.validators');
+const { google } = require('googleapis');
 const {
   findAuthorizedWardenByEmail,
   findAuthorizedWardenByName,
@@ -79,7 +80,8 @@ function normalizePhoneArray(list) {
   return out;
 }
 
-function createAuthService(prisma, auditService) {
+function createAuthService(prisma, auditService, options = {}) {
+  const googleTokenVerifier = options?.googleTokenVerifier || null;
   async function loadUserProfile(userId) {
     const user = await prisma.user.findUnique({
       where: { id: userId },
@@ -1430,6 +1432,131 @@ function createAuthService(prisma, auditService) {
     return loadUserProfile(userId);
   }
 
+  function getGoogleConfig() {
+    const clientId = (env.GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID || '').trim();
+    return {
+      enabled: Boolean(clientId),
+      clientId: clientId || null,
+    };
+  }
+
+  async function verifyGoogleCredential(credential) {
+    const { clientId } = getGoogleConfig();
+    if (!clientId) {
+      throw new AppError(
+        503,
+        'GOOGLE_AUTH_NOT_CONFIGURED',
+        'Google sign-in is not configured on the server yet.'
+      );
+    }
+    if (typeof googleTokenVerifier === 'function') {
+      return googleTokenVerifier(credential, clientId);
+    }
+    const client = new google.auth.OAuth2(clientId);
+    const ticket = await client.verifyIdToken({
+      idToken: credential,
+      audience: clientId,
+    });
+    return ticket.getPayload();
+  }
+
+  async function loginWithGoogle({ credential, portalRole, req }) {
+    let payload;
+    try {
+      payload = await verifyGoogleCredential(credential);
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      logger.warn('Google ID token verification failed', { message: err?.message });
+      throw new AppError(401, 'INVALID_GOOGLE_TOKEN', 'Unable to verify your Google sign-in. Please try again.');
+    }
+
+    const email = String(payload?.email || '').trim().toLowerCase();
+    if (!email || payload?.email_verified !== true) {
+      throw new AppError(401, 'GOOGLE_EMAIL_UNVERIFIED', 'Your Google account email must be verified to sign in.');
+    }
+
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user || user.deletedAt) {
+      await auditService.log({
+        action: 'AUTH_LOGIN_GOOGLE_UNKNOWN',
+        entityType: 'USER',
+        newValues: { email },
+        req,
+      });
+      throw new AppError(
+        404,
+        'ACCOUNT_NOT_FOUND',
+        'No CampusPass account found for this Google email. Please create an account first.'
+      );
+    }
+
+    if (portalRole && user.role !== portalRole) {
+      throw new AppError(
+        403,
+        'ROLE_MISMATCH',
+        `This account belongs to the ${user.role} portal. Please select the matching role tab.`
+      );
+    }
+
+    if (user.role === 'WARDEN' && env.NODE_ENV !== 'test') {
+      const staffProfile = prisma.staff?.findUnique
+        ? await prisma.staff.findUnique({ where: { userId: user.id }, select: { employeeCode: true } })
+        : null;
+      const isCaretaker = isCaretakerStaff(staffProfile);
+      if (!isCaretaker && !isAuthorizedWardenUser(user)) {
+        await auditService.log({
+          actorUserId: user.id,
+          actorRole: user.role,
+          action: 'AUTH_LOGIN_UNAUTHORIZED_WARDEN',
+          entityType: 'USER',
+          entityId: user.id,
+          newValues: { fullName: user.fullName, email: user.email },
+          req,
+        });
+        throw new AppError(
+          403,
+          'UNAUTHORIZED_WARDEN',
+          'Access denied. Only registered caretakers and official RGUKT Ongole wardens/DSW can sign in.'
+        );
+      }
+    }
+
+    if (!user.isActive) {
+      await auditService.log({
+        actorUserId: user.id,
+        actorRole: user.role,
+        action: 'AUTH_LOGIN_DEACTIVATED',
+        entityType: 'USER',
+        entityId: user.id,
+        req,
+      });
+      throw new AppError(
+        403,
+        'ACCOUNT_INACTIVE',
+        'Your account is deactivated. Contact the administrator.'
+      );
+    }
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { failedLoginAttempts: 0, lockedUntil: null, lastLoginAt: new Date() },
+    });
+
+    const { accessToken, refreshToken, session } = await issueSessionAndTokens(user, req);
+    const profile = await loadUserProfile(user.id);
+
+    await auditService.log({
+      actorUserId: user.id,
+      actorRole: user.role,
+      action: 'AUTH_LOGIN_GOOGLE_SUCCESS',
+      entityType: 'SESSION',
+      entityId: session.id,
+      req,
+    });
+
+    return { accessToken, refreshToken, sessionId: session.id, user: profile || sanitizeUser(user) };
+  }
+
   return {
     loadUserProfile,
     updateMyProfile,
@@ -1438,6 +1565,8 @@ function createAuthService(prisma, auditService) {
     registerStudent,
     registerStaff,
     login,
+    getGoogleConfig,
+    loginWithGoogle,
     refresh,
     logout,
     forgotPassword,

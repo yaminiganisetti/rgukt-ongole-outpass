@@ -51,6 +51,7 @@ const envSchema = z.object({
   TWILIO_FROM_NUMBER: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().default('gemini-3.5-flash-lite'),
+  GOOGLE_CLIENT_ID: z.string().optional(),
   TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
 });
 
