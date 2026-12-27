@@ -145,7 +145,36 @@ export function WardenRequestsPage({ scope = 'pending' }) {
           <EmptyState icon={FileText} title="No requests" />
         ) : (
           <>
-            <div className="overflow-x-auto">
+            <ul className="md:hidden divide-y divide-surface-border -mx-6">
+              {items.map((item) => {
+                const meta = getStatusMeta(item.status);
+                return (
+                  <li key={item.id}>
+                    <Link
+                      to={`/warden/requests/${item.id}`}
+                      className="block px-6 py-3.5 active:bg-slate-50 transition-colors"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-sm font-semibold text-brand-700 truncate">{item.requestCode}</span>
+                          {item.isEmergency && <Badge tone="danger">Urgent</Badge>}
+                        </div>
+                        <Badge tone={meta.tone}>{meta.label}</Badge>
+                      </div>
+                      <p className="mt-1 text-sm font-medium text-slate-900 truncate">
+                        {item.student?.user?.fullName}{' '}
+                        <span className="text-xs font-normal text-surface-muted">{item.student?.rollNumber}</span>
+                      </p>
+                      <div className="mt-0.5 flex items-center justify-between gap-2 text-xs text-surface-muted">
+                        <span className="truncate">{item.destination}</span>
+                        <span className="shrink-0">{formatDateTimeIST(item.departureAt)}</span>
+                      </div>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-sm text-left">
                 <thead className="text-xs uppercase text-surface-muted border-b border-surface-border">
                   <tr>

@@ -86,47 +86,69 @@ export function SecurityDashboardPage() {
             {data.recentMovements.length === 0 ? (
               <EmptyState icon={QrCode} title="No scans yet" />
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="text-[11px] uppercase tracking-wide text-surface-muted border-b border-surface-border">
-                    <tr>
-                      <th className="py-2 pr-4 font-medium">Time</th>
-                      <th className="py-2 pr-4 font-medium">Student</th>
-                      <th className="py-2 pr-4 font-medium">Gate</th>
-                      <th className="py-2 pr-4 font-medium">Type</th>
-                      <th className="py-2 font-medium">Result</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-surface-border">
-                    {data.recentMovements.map((m) => (
-                      <tr key={m.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 pr-4 text-surface-muted whitespace-nowrap">
-                          {formatDateTimeIST(m.scannedAt)}
-                        </td>
-                        <td className="py-3 pr-4 whitespace-nowrap">
-                          {m.student ? (
-                            <>
-                              <span className="font-medium text-slate-900">{m.student.user.fullName}</span>
-                              <span className="text-xs text-surface-muted ml-1.5">{m.student.rollNumber}</span>
-                            </>
-                          ) : (
-                            <span className="text-surface-muted">Unknown</span>
-                          )}
-                        </td>
-                        <td className="py-3 pr-4 text-slate-700 whitespace-nowrap">
-                          {m.gate?.code || '-'}
-                        </td>
-                        <td className="py-3 pr-4 font-medium text-slate-900">{m.movementType}</td>
-                        <td className="py-3 whitespace-nowrap">
-                          <Badge tone={m.isSuccess ? 'success' : 'danger'}>
-                            {m.isSuccess ? 'Verified' : m.rejectionCode || 'Rejected'}
-                          </Badge>
-                        </td>
+              <>
+                <ul className="md:hidden divide-y divide-surface-border -mx-5">
+                  {data.recentMovements.map((m) => (
+                    <li key={m.id} className="px-5 py-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold text-slate-900 truncate">
+                          {m.student ? m.student.user.fullName : 'Unknown'}
+                        </span>
+                        <Badge tone={m.isSuccess ? 'success' : 'danger'}>
+                          {m.isSuccess ? m.movementType : m.rejectionCode || 'Rejected'}
+                        </Badge>
+                      </div>
+                      <div className="mt-0.5 flex items-center justify-between gap-2 text-xs text-surface-muted">
+                        <span className="truncate">
+                          {m.student?.rollNumber || '-'} · {m.gate?.code || '-'}
+                        </span>
+                        <span className="shrink-0">{formatDateTimeIST(m.scannedAt)}</span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-sm text-left">
+                    <thead className="text-[11px] uppercase tracking-wide text-surface-muted border-b border-surface-border">
+                      <tr>
+                        <th className="py-2 pr-4 font-medium">Time</th>
+                        <th className="py-2 pr-4 font-medium">Student</th>
+                        <th className="py-2 pr-4 font-medium">Gate</th>
+                        <th className="py-2 pr-4 font-medium">Type</th>
+                        <th className="py-2 font-medium">Result</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-surface-border">
+                      {data.recentMovements.map((m) => (
+                        <tr key={m.id} className="hover:bg-slate-50/70">
+                          <td className="py-3 pr-4 text-surface-muted whitespace-nowrap">
+                            {formatDateTimeIST(m.scannedAt)}
+                          </td>
+                          <td className="py-3 pr-4 whitespace-nowrap">
+                            {m.student ? (
+                              <>
+                                <span className="font-medium text-slate-900">{m.student.user.fullName}</span>
+                                <span className="text-xs text-surface-muted ml-1.5">{m.student.rollNumber}</span>
+                              </>
+                            ) : (
+                              <span className="text-surface-muted">Unknown</span>
+                            )}
+                          </td>
+                          <td className="py-3 pr-4 text-slate-700 whitespace-nowrap">
+                            {m.gate?.code || '-'}
+                          </td>
+                          <td className="py-3 pr-4 font-medium text-slate-900">{m.movementType}</td>
+                          <td className="py-3 whitespace-nowrap">
+                            <Badge tone={m.isSuccess ? 'success' : 'danger'}>
+                              {m.isSuccess ? 'Verified' : m.rejectionCode || 'Rejected'}
+                            </Badge>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </section>
         </div>

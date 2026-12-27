@@ -135,65 +135,96 @@ export function WardenDashboardPage() {
                 title={data.requiresOnDuty ? 'Off Duty' : 'No requests yet'}
               />
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="text-[11px] uppercase tracking-wide text-surface-muted border-b border-surface-border">
-                    <tr>
-                      <th className="py-2 pr-4 font-medium">Ref</th>
-                      <th className="py-2 pr-4 font-medium">Student</th>
-                      <th className="py-2 pr-4 font-medium">Hostel</th>
-                      <th className="py-2 pr-4 font-medium">Category</th>
-                      <th className="py-2 pr-4 font-medium">Destination</th>
-                      <th className="py-2 pr-4 font-medium">Departure</th>
-                      <th className="py-2 font-medium">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-surface-border">
-                    {data.recentRequests.map((req) => {
-                      const meta = getStatusMeta(req.status);
-                      return (
-                        <tr key={req.id} className="hover:bg-slate-50/70">
-                          <td className="py-3 pr-4 font-medium whitespace-nowrap">
-                            <Link
-                              to={`/warden/requests/${req.id}`}
-                              className="text-brand-700 hover:underline"
-                            >
-                              {req.requestCode}
-                            </Link>
-                            {req.isEmergency && (
-                              <Badge tone="danger" className="ml-2">
-                                Urgent
-                              </Badge>
-                            )}
-                            {req.isUnassigned && (
-                              <Badge tone="warning" className="ml-2">
-                                Unassigned
-                              </Badge>
-                            )}
-                          </td>
-                          <td className="py-3 pr-4 text-slate-700 whitespace-nowrap">
-                            <span className="font-medium text-slate-900">{req.student.user.fullName}</span>
-                            <span className="text-xs text-surface-muted ml-1.5">{req.student.rollNumber}</span>
-                          </td>
-                          <td className="py-3 pr-4 text-slate-700 whitespace-nowrap">
-                            {req.hostelBlock?.code || '-'}
-                          </td>
-                          <td className="py-3 pr-4 text-slate-700 whitespace-nowrap">
-                            {formatCategoryLabel(req.category)}
-                          </td>
-                          <td className="py-3 pr-4 text-slate-700 max-w-[160px] truncate">{req.destination}</td>
-                          <td className="py-3 pr-4 text-surface-muted whitespace-nowrap">
-                            {formatDateTimeIST(req.departureAt)}
-                          </td>
-                          <td className="py-3 whitespace-nowrap">
+              <>
+                <ul className="md:hidden divide-y divide-surface-border -mx-5">
+                  {data.recentRequests.map((req) => {
+                    const meta = getStatusMeta(req.status);
+                    return (
+                      <li key={req.id}>
+                        <Link
+                          to={`/warden/requests/${req.id}`}
+                          className="block px-5 py-3.5 active:bg-slate-50 transition-colors"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-sm font-semibold text-brand-700 truncate">{req.requestCode}</span>
+                              {req.isEmergency && <Badge tone="danger">Urgent</Badge>}
+                            </div>
                             <Badge tone={meta.tone}>{meta.label}</Badge>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                          </div>
+                          <p className="mt-1 text-sm font-medium text-slate-900 truncate">
+                            {req.student.user.fullName}{' '}
+                            <span className="text-xs font-normal text-surface-muted">{req.student.rollNumber}</span>
+                          </p>
+                          <div className="mt-0.5 flex items-center justify-between gap-2 text-xs text-surface-muted">
+                            <span className="truncate">{req.hostelBlock?.code || '-'} · {req.destination}</span>
+                            <span className="shrink-0">{formatDateTimeIST(req.departureAt)}</span>
+                          </div>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-sm text-left">
+                    <thead className="text-[11px] uppercase tracking-wide text-surface-muted border-b border-surface-border">
+                      <tr>
+                        <th className="py-2 pr-4 font-medium">Ref</th>
+                        <th className="py-2 pr-4 font-medium">Student</th>
+                        <th className="py-2 pr-4 font-medium">Hostel</th>
+                        <th className="py-2 pr-4 font-medium">Category</th>
+                        <th className="py-2 pr-4 font-medium">Destination</th>
+                        <th className="py-2 pr-4 font-medium">Departure</th>
+                        <th className="py-2 font-medium">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-surface-border">
+                      {data.recentRequests.map((req) => {
+                        const meta = getStatusMeta(req.status);
+                        return (
+                          <tr key={req.id} className="hover:bg-slate-50/70">
+                            <td className="py-3 pr-4 font-medium whitespace-nowrap">
+                              <Link
+                                to={`/warden/requests/${req.id}`}
+                                className="text-brand-700 hover:underline"
+                              >
+                                {req.requestCode}
+                              </Link>
+                              {req.isEmergency && (
+                                <Badge tone="danger" className="ml-2">
+                                  Urgent
+                                </Badge>
+                              )}
+                              {req.isUnassigned && (
+                                <Badge tone="warning" className="ml-2">
+                                  Unassigned
+                                </Badge>
+                              )}
+                            </td>
+                            <td className="py-3 pr-4 text-slate-700 whitespace-nowrap">
+                              <span className="font-medium text-slate-900">{req.student.user.fullName}</span>
+                              <span className="text-xs text-surface-muted ml-1.5">{req.student.rollNumber}</span>
+                            </td>
+                            <td className="py-3 pr-4 text-slate-700 whitespace-nowrap">
+                              {req.hostelBlock?.code || '-'}
+                            </td>
+                            <td className="py-3 pr-4 text-slate-700 whitespace-nowrap">
+                              {formatCategoryLabel(req.category)}
+                            </td>
+                            <td className="py-3 pr-4 text-slate-700 max-w-[160px] truncate">{req.destination}</td>
+                            <td className="py-3 pr-4 text-surface-muted whitespace-nowrap">
+                              {formatDateTimeIST(req.departureAt)}
+                            </td>
+                            <td className="py-3 whitespace-nowrap">
+                              <Badge tone={meta.tone}>{meta.label}</Badge>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </section>
         </div>

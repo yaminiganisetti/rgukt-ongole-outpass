@@ -161,7 +161,47 @@ export function MyApplicationsPage({ mode = 'all' }) {
           />
         ) : (
           <>
-            <div className="overflow-x-auto">
+            <ul className="md:hidden divide-y divide-surface-border -mx-5">
+              {items.map((item) => {
+                const meta = getStatusMeta(item.status);
+                return (
+                  <li key={item.id} className="px-5 py-3.5 space-y-2">
+                    <Link to={`/student/applications/${item.id}`} className="block">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-sm font-semibold text-brand-700 truncate">{item.requestCode}</span>
+                          {item.isEmergency && <Badge tone="danger">Urgent</Badge>}
+                        </div>
+                        <Badge tone={meta.tone}>{meta.label}</Badge>
+                      </div>
+                      <p className="mt-1 text-sm font-medium text-slate-900 truncate">{item.destination}</p>
+                      <div className="mt-0.5 flex items-center justify-between gap-2 text-xs text-surface-muted">
+                        <span className="truncate">{formatCategoryLabel(item.category)}</span>
+                        <span className="shrink-0">{formatDateTimeIST(item.departureAt)}</span>
+                      </div>
+                    </Link>
+                    <div className="flex items-center justify-end gap-2">
+                      <Link
+                        to={`/student/applications/${item.id}`}
+                        className="btn-secondary py-1.5 px-3 text-xs"
+                      >
+                        View
+                      </Link>
+                      {item.canCancel && (
+                        <button
+                          type="button"
+                          onClick={() => setCancelTarget(item)}
+                          className="btn-secondary py-1.5 px-3 text-xs text-red-700 hover:bg-red-50"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-sm text-left">
                 <thead className="text-[11px] uppercase tracking-wide text-surface-muted border-b border-surface-border">
                   <tr>

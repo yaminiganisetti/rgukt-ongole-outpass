@@ -105,7 +105,27 @@ export function SecurityMovementsPage() {
           <EmptyState icon={History} title="No records" />
         ) : (
           <>
-            <div className="overflow-x-auto">
+            <ul className="md:hidden divide-y divide-surface-border -mx-6">
+              {items.map((m) => (
+                <li key={m.id} className="px-6 py-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-slate-900 truncate">
+                      {m.student ? m.student.user?.fullName : 'Unidentified'}
+                    </span>
+                    <Badge tone={m.isSuccess ? 'success' : 'danger'}>
+                      {m.isSuccess ? m.movementType : m.rejectionCode || 'Rejected'}
+                    </Badge>
+                  </div>
+                  <div className="mt-0.5 flex items-center justify-between gap-2 text-xs text-surface-muted">
+                    <span className="truncate">
+                      {m.student?.rollNumber || '-'} · {m.gate?.code || '-'}
+                    </span>
+                    <span className="shrink-0">{formatDateTimeIST(m.scannedAt)}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-sm text-left">
                 <thead className="text-xs uppercase text-surface-muted border-b border-surface-border">
                   <tr>
