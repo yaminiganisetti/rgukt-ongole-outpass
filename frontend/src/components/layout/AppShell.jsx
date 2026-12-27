@@ -201,33 +201,37 @@ export function AppShell({ title, subtitle, actions, children }) {
       )}
 
       <div className="flex-1 flex flex-col lg:pl-64 min-w-0">
-        <header className="sticky top-0 z-20 h-14 bg-white border-t-[3px] border-t-brand-700 border-b border-surface-border px-4 sm:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 -ml-2 rounded-lg text-slate-600 hover:bg-slate-100"
-              aria-label="Open navigation menu"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
-            <div className="min-w-0">
-              <h1 className="text-base sm:text-lg font-semibold text-slate-900 truncate leading-tight">{title}</h1>
-              {subtitle && (
-                <p className="hidden sm:block text-xs text-surface-muted truncate">{subtitle}</p>
-              )}
+        <header className="sticky top-0 z-20 safe-top bg-brand-700 text-white shadow-sm lg:shadow-none lg:bg-white lg:text-slate-900 lg:border-t-[3px] lg:border-t-brand-700 lg:border-b lg:border-surface-border">
+          <div className="h-14 px-4 sm:px-6 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="lg:hidden p-2 -ml-2 rounded-lg text-white hover:bg-white/15 active:bg-white/25 transition-colors"
+                aria-label="Open navigation menu"
+              >
+                <Menu className="h-5 w-5" />
+              </button>
+              <div className="min-w-0">
+                <h1 className="text-base sm:text-lg font-semibold text-white lg:text-slate-900 truncate leading-tight">
+                  {title}
+                </h1>
+                {subtitle && (
+                  <p className="hidden sm:block text-xs text-brand-100 lg:text-surface-muted truncate">{subtitle}</p>
+                )}
+              </div>
             </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {actions}
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="lg:hidden btn-secondary py-1.5 px-2.5 text-xs"
-              aria-label="Sign out"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {actions}
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="lg:hidden p-2 -mr-1 rounded-lg text-white/90 hover:bg-white/15 active:bg-white/25 transition-colors"
+                aria-label="Sign out"
+              >
+                <LogOut className="h-5 w-5" />
+              </button>
+            </div>
           </div>
         </header>
 
@@ -249,23 +253,35 @@ export function AppShell({ title, subtitle, actions, children }) {
 
         <nav
           aria-label="Mobile navigation"
-          className="lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white border-t border-surface-border px-1 py-1.5 flex items-center justify-around"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white border-t border-surface-border shadow-[0_-2px_10px_rgba(0,0,0,0.05)] safe-bottom"
         >
-          {mobileNavItems.map(({ shortLabel, label, to, icon: Icon, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) =>
-                `flex flex-col items-center gap-0.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium ${
-                  isActive ? 'text-brand-700' : 'text-slate-500'
-                }`
-              }
-            >
-              <Icon className="h-5 w-5" />
-              <span>{shortLabel || label.split(' ')[0]}</span>
-            </NavLink>
-          ))}
+          <div className="flex items-stretch justify-around">
+            {mobileNavItems.map(({ shortLabel, label, to, icon: Icon, end }) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                className={({ isActive }) =>
+                  `relative flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 min-h-[58px] px-1 text-[11px] font-medium transition-colors active:bg-brand-50 ${
+                    isActive ? 'text-brand-700 font-semibold' : 'text-slate-500'
+                  }`
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    {isActive && (
+                      <span
+                        className="absolute top-0 inset-x-3 h-[3px] rounded-b-sm bg-brand-700"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <Icon className="h-5 w-5" strokeWidth={isActive ? 2.25 : 1.9} />
+                    <span className="truncate max-w-full">{shortLabel || label.split(' ')[0]}</span>
+                  </>
+                )}
+              </NavLink>
+            ))}
+          </div>
         </nav>
       </div>
     </div>
