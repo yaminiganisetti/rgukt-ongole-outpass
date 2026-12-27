@@ -234,7 +234,7 @@ function createAuthService(prisma, auditService, options = {}) {
         throw new AppError(
           403,
           'INVALID_COLLEGE_ID',
-          'Student login requires your official email format: studentid@rguktong.ac.in (e.g. o220001@rguktong.ac.in).'
+          'Only college email (@rguktong.ac.in) can login.'
         );
       }
       user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
@@ -1486,6 +1486,20 @@ function createAuthService(prisma, auditService, options = {}) {
     const normalizedEmail = String(email || '').trim().toLowerCase();
     if (!normalizedEmail || emailVerified !== true) {
       throw new AppError(401, 'GOOGLE_EMAIL_UNVERIFIED', 'Your Google account email must be verified to sign in.');
+    }
+
+    if (portalRole === 'STUDENT' && !STUDENT_EMAIL_REGEX.test(normalizedEmail)) {
+      await auditService.log({
+        action: 'AUTH_LOGIN_GOOGLE_NON_COLLEGE_EMAIL',
+        entityType: 'USER',
+        newValues: { email: normalizedEmail, portalRole },
+        req,
+      });
+      throw new AppError(
+        403,
+        'INVALID_COLLEGE_ID',
+        'Only college email (@rguktong.ac.in) can login.'
+      );
     }
 
     const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
