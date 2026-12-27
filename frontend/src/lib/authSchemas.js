@@ -109,6 +109,10 @@ export const forgotPasswordSchema = z.object({
     ),
 });
 
+export const verifyOtpSchema = z.object({
+  otp: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit OTP'),
+});
+
 export const resetPasswordOtpSchema = z
   .object({
     otp: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit OTP'),

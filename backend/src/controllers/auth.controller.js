@@ -102,6 +102,19 @@ function createAuthController(authService) {
         return next(err);
       }
     },
+    async verifyResetOtp(req, res, next) {
+      try {
+        const result = await authService.verifyResetOtp({
+          email: req.body.email,
+          identifier: req.body.identifier,
+          otp: req.body.otp,
+          req,
+        });
+        return sendSuccess(res, result, result.message);
+      } catch (err) {
+        return next(err);
+      }
+    },
     async resetPassword(req, res, next) {
       try {
         const result = await authService.resetPassword({

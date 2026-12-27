@@ -130,6 +130,16 @@ const forgotPasswordSchema = z
     { message: 'Enter a valid registered email address or 10-digit phone number' }
   );
 
+const verifyResetOtpSchema = z
+  .object({
+    email: emailSchema.optional(),
+    identifier: z.string().trim().min(1).max(255).optional(),
+    otp: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit OTP'),
+  })
+  .refine((data) => Boolean(data.email || data.identifier), {
+    message: 'Enter your registered email or phone number',
+  });
+
 const resetPasswordSchema = z
   .object({
     token: z.string().trim().min(20, 'Reset token is required').max(256).optional(),
@@ -193,6 +203,7 @@ module.exports = {
   registerStaffSchema,
   scanDocumentSchema,
   forgotPasswordSchema,
+  verifyResetOtpSchema,
   resetPasswordSchema,
   changePasswordSchema,
   updateMyProfileSchema,

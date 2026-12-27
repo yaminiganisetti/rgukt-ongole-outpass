@@ -27,6 +27,21 @@ const {
 
 const DUMMY_PASSWORD_HASH_PROMISE = hashPassword('TimingEqualizer@2026!');
 
+// In-memory tracking for per-user OTP attempts and resend cooldown (supplemented by DB createdAt check)
+const otpAttemptState = new Map();
+const otpCooldownState = new Map();
+
+function resetOtpTrackingForUser(userId) {
+  otpAttemptState.delete(userId);
+}
+
+function recordFailedOtpAttempt(userId, maxAttempts) {
+  const prev = otpAttemptState.get(userId) || { count: 0 };
+  const count = prev.count + 1;
+  otpAttemptState.set(userId, { count, updatedAt: Date.now() });
+  return { count, remaining: Math.max(0, maxAttempts - count), locked: count >= maxAttempts };
+}
+
 function sanitizeUser(user) {
   if (!user) return null;
   return {
@@ -553,11 +568,47 @@ function createAuthService(prisma, auditService) {
       );
     }
 
-    // Invalidate any previous unused OTP/reset records for this user
+    const cooldownSeconds = env.OTP_RESEND_COOLDOWN_SECONDS || 60;
+    const maxAttempts = env.OTP_MAX_ATTEMPTS || 5;
+    const nowMs = Date.now();
+
+    // Enforce per-user resend cooldown (checks both DB latest token and in-memory timestamp)
+    let lastRequestedAtMs = otpCooldownState.get(user.id) || 0;
+    if (typeof prisma.passwordResetToken?.findFirst === 'function') {
+      try {
+        const latest = await prisma.passwordResetToken.findFirst({
+          where: { userId: user.id },
+          orderBy: { createdAt: 'desc' },
+          select: { createdAt: true },
+        });
+        if (latest?.createdAt) {
+          const dbMs = new Date(latest.createdAt).getTime();
+          if (dbMs > lastRequestedAtMs) lastRequestedAtMs = dbMs;
+        }
+      } catch {
+        // Ignore if minimal mock
+      }
+    }
+    if (lastRequestedAtMs > 0) {
+      const elapsedSec = Math.floor((nowMs - lastRequestedAtMs) / 1000);
+      if (elapsedSec < cooldownSeconds) {
+        const retryAfterSeconds = cooldownSeconds - elapsedSec;
+        throw new AppError(
+          429,
+          'OTP_COOLDOWN',
+          `Please wait ${retryAfterSeconds} seconds before requesting another OTP.`,
+          { retryAfterSeconds }
+        );
+      }
+    }
+
+    // Invalidate any previous unused OTP/reset records for this user and reset failed attempts
     await prisma.passwordResetToken.updateMany({
       where: { userId: user.id, usedAt: null },
       data: { usedAt: new Date() },
     });
+    resetOtpTrackingForUser(user.id);
+    otpCooldownState.set(user.id, nowMs);
 
     const otp = String(crypto.randomInt(100000, 1000000));
     const otpHash = hashToken(`otp:${user.id}:${otp}`);
@@ -661,14 +712,115 @@ function createAuthService(prisma, auditService) {
       smsDelivered: smsResult.delivered,
       smsConfigured: smsResult.smsConfigured,
       expiresInMinutes: env.PASSWORD_RESET_TTL_MINUTES,
+      resendCooldownSeconds: cooldownSeconds,
+      maxAttempts,
       ...(env.NODE_ENV === 'test' ? { _testOtp: otp, _testResetToken: resetTokenForTest } : {}),
+    };
+  }
+
+  async function verifyResetOtp({ email, identifier, otp, req }) {
+    const rawLookup = identifier || email;
+    const { user, isPhone } = await findUserByEmailOrPhone(rawLookup);
+    if (!user || user.deletedAt) {
+      throw new AppError(
+        404,
+        'ACCOUNT_NOT_FOUND',
+        isPhone
+          ? "You don't have an account with this phone number. Please register first."
+          : "You don't have an account with this email. Please register first."
+      );
+    }
+    if (!user.isActive) {
+      throw new AppError(403, 'ACCOUNT_INACTIVE', 'Your account is deactivated. Contact the administrator.');
+    }
+
+    const maxAttempts = env.OTP_MAX_ATTEMPTS || 5;
+    const currentAttempts = otpAttemptState.get(user.id)?.count || 0;
+    if (currentAttempts >= maxAttempts) {
+      throw new AppError(
+        429,
+        'OTP_MAX_ATTEMPTS',
+        'Too many invalid OTP attempts. Please request a new OTP.'
+      );
+    }
+
+    const otpHash = hashToken(`otp:${user.id}:${String(otp || '').trim()}`);
+    const resetRecord = await prisma.passwordResetToken.findUnique({
+      where: { tokenHash: otpHash },
+    });
+
+    if (!resetRecord || resetRecord.usedAt || resetRecord.expiresAt <= new Date()) {
+      const attempt = recordFailedOtpAttempt(user.id, maxAttempts);
+      if (attempt.locked) {
+        await prisma.passwordResetToken.updateMany({
+          where: { userId: user.id, usedAt: null },
+          data: { usedAt: new Date() },
+        });
+        await auditService.log({
+          actorUserId: user.id,
+          actorRole: user.role,
+          action: 'AUTH_PASSWORD_RESET_OTP_LOCKED',
+          entityType: 'USER',
+          entityId: user.id,
+          req,
+        });
+        throw new AppError(
+          429,
+          'OTP_MAX_ATTEMPTS',
+          'Too many invalid OTP attempts. Your OTP has been invalidated. Please request a new OTP.'
+        );
+      }
+      throw new AppError(
+        400,
+        'INVALID_RESET_OTP',
+        `Invalid or expired OTP. ${attempt.remaining} attempt(s) remaining.`,
+        { remainingAttempts: attempt.remaining }
+      );
+    }
+
+    const now = new Date();
+    const verifiedToken = generateSecureToken(32);
+    const verifiedExpiresAt = new Date(Date.now() + env.PASSWORD_RESET_TTL_MINUTES * 60 * 1000);
+
+    await prisma.$transaction(async (tx) => {
+      // Consume OTP immediately so it cannot be replayed
+      await tx.passwordResetToken.update({ where: { id: resetRecord.id }, data: { usedAt: now } });
+      // Issue short-lived single-use reset token for the Set New Password step
+      await tx.passwordResetToken.create({
+        data: {
+          userId: user.id,
+          tokenHash: hashToken(verifiedToken),
+          expiresAt: verifiedExpiresAt,
+          ipAddress: req?.ip || req?.socket?.remoteAddress || null,
+        },
+      });
+    });
+
+    resetOtpTrackingForUser(user.id);
+    await auditService.log({
+      actorUserId: user.id,
+      actorRole: user.role,
+      action: 'AUTH_PASSWORD_RESET_OTP_VERIFIED',
+      entityType: 'USER',
+      entityId: user.id,
+      req,
+    });
+
+    return {
+      verified: true,
+      resetToken: verifiedToken,
+      expiresInMinutes: env.PASSWORD_RESET_TTL_MINUTES,
+      message: 'OTP verified. Enter your new password.',
     };
   }
 
   async function resetPassword({ token, email, identifier, otp, newPassword, req }) {
     let tokenHashToFind = null;
+    let lookedUpUser = null;
     const rawLookup = identifier || email;
-    if (rawLookup && otp) {
+    if (token) {
+      tokenHashToFind = hashToken(token);
+    } else if (rawLookup && otp) {
       const { user, isPhone } = await findUserByEmailOrPhone(rawLookup);
       if (!user || user.deletedAt) {
         throw new AppError(
@@ -679,11 +831,18 @@ function createAuthService(prisma, auditService) {
             : "You don't have an account with this email. Please register first."
         );
       }
+      lookedUpUser = user;
+      const maxAttempts = env.OTP_MAX_ATTEMPTS || 5;
+      if ((otpAttemptState.get(user.id)?.count || 0) >= maxAttempts) {
+        throw new AppError(
+          429,
+          'OTP_MAX_ATTEMPTS',
+          'Too many invalid OTP attempts. Please request a new OTP.'
+        );
+      }
       tokenHashToFind = hashToken(`otp:${user.id}:${otp.trim()}`);
-    } else if (token) {
-      tokenHashToFind = hashToken(token);
     } else {
-      throw new AppError(400, 'INVALID_RESET_TOKEN', 'Provide a valid 6-digit OTP or reset token');
+      throw new AppError(400, 'INVALID_RESET_TOKEN', 'Provide a valid verified reset token or 6-digit OTP');
     }
 
     const resetRecord = await prisma.passwordResetToken.findUnique({
@@ -691,11 +850,42 @@ function createAuthService(prisma, auditService) {
       include: { user: true },
     });
     if (!resetRecord || resetRecord.usedAt || resetRecord.expiresAt <= new Date()) {
+      if (lookedUpUser) {
+        const maxAttempts = env.OTP_MAX_ATTEMPTS || 5;
+        const attempt = recordFailedOtpAttempt(lookedUpUser.id, maxAttempts);
+        if (attempt.locked) {
+          await prisma.passwordResetToken.updateMany({
+            where: { userId: lookedUpUser.id, usedAt: null },
+            data: { usedAt: new Date() },
+          });
+          await auditService.log({
+            actorUserId: lookedUpUser.id,
+            actorRole: lookedUpUser.role,
+            action: 'AUTH_PASSWORD_RESET_OTP_LOCKED',
+            entityType: 'USER',
+            entityId: lookedUpUser.id,
+            req,
+          });
+          throw new AppError(
+            429,
+            'OTP_MAX_ATTEMPTS',
+            'Too many invalid OTP attempts. Your OTP has been invalidated. Please request a new OTP.'
+          );
+        }
+        throw new AppError(
+          400,
+          'INVALID_RESET_OTP',
+          `Invalid or expired OTP. ${attempt.remaining} attempt(s) remaining.`
+        );
+      }
       throw new AppError(400, 'INVALID_RESET_OTP', 'The OTP or reset token is invalid or has expired');
     }
     if (!resetRecord.user || resetRecord.user.deletedAt || !resetRecord.user.isActive) {
       throw new AppError(403, 'ACCOUNT_INACTIVE', 'Account is deactivated or unavailable');
     }
+
+    resetOtpTrackingForUser(resetRecord.userId);
+    otpCooldownState.delete(resetRecord.userId);
 
     const passwordHash = await hashPassword(newPassword);
     const now = new Date();
@@ -1251,6 +1441,7 @@ function createAuthService(prisma, auditService) {
     refresh,
     logout,
     forgotPassword,
+    verifyResetOtp,
     resetPassword,
     changePassword,
     listSessions,
