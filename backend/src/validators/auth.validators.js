@@ -36,6 +36,11 @@ const googleLoginSchema = z.object({
   portalRole: z.enum(['STUDENT', 'WARDEN', 'SECURITY', 'ADMIN']).optional(),
 });
 
+const googleExchangeSchema = z.object({
+  code: z.string().trim().min(20, 'Google sign-in code is required').max(256),
+  portalRole: z.enum(['STUDENT', 'WARDEN', 'SECURITY', 'ADMIN']).optional(),
+});
+
 const ACADEMIC_YEARS = ['PUC-1', 'PUC-2', 'E1', 'E2', 'E3', 'E4'];
 const MAX_DOC_DATA_URL_LENGTH = 1_200_000;
 const documentImageSchema = z
@@ -205,6 +210,7 @@ module.exports = {
   passwordPolicy,
   loginSchema,
   googleLoginSchema,
+  googleExchangeSchema,
   registerStudentSchema,
   registerStaffSchema,
   scanDocumentSchema,

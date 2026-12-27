@@ -80,8 +80,9 @@ const ADMIN_ROLE_TAB = {
 const ALL_ROLE_TABS = [...PRIMARY_ROLE_TABS, ADMIN_ROLE_TAB];
 
 export function LoginPage() {
-  const { login, loginWithGoogle, registerStudent } = useAuth();
+  const { login, exchangeGoogleCode, registerStudent } = useAuth();
   const [googleLoading, setGoogleLoading] = useState(false);
+  const handledGoogleRedirectRef = useRef(false);
   const navigate = useNavigate();
   const location = useLocation();
   const [selectedRole, setSelectedRole] = useState('STUDENT');
@@ -302,6 +303,45 @@ export function LoginPage() {
     }
   }
 
+  useEffect(() => {
+    if (handledGoogleRedirectRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('google_code');
+    const googleError = params.get('google_error');
+    if (!code && !googleError) return;
+    handledGoogleRedirectRef.current = true;
+
+    window.history.replaceState({}, document.title, window.location.pathname);
+
+    if (googleError) {
+      setServerError(googleError);
+      return;
+    }
+
+    let storedRole = undefined;
+    try {
+      storedRole = window.sessionStorage.getItem('cp_google_portal_role') || undefined;
+      window.sessionStorage.removeItem('cp_google_portal_role');
+    } catch {
+      storedRole = undefined;
+    }
+
+    setGoogleLoading(true);
+    setServerError('');
+    exchangeGoogleCode({ code, portalRole: storedRole })
+      .then((user) => {
+        navigate(getRoleHomePath(user.role), { replace: true });
+      })
+      .catch((err) => {
+        setServerError(
+          extractApiError(err, 'Unable to sign in with Google. Please try again.')
+        );
+      })
+      .finally(() => {
+        setGoogleLoading(false);
+      });
+  }, [exchangeGoogleCode, navigate]);
+
   async function onLoginSubmit(values) {
     setServerError('');
     try {
@@ -318,29 +358,6 @@ export function LoginPage() {
       navigate(target, { replace: true });
     } catch (err) {
       setServerError(extractApiError(err, 'Unable to sign in. Please verify your credentials.'));
-    }
-  }
-
-  async function handleGoogleCredential(credential) {
-    setServerError('');
-    setGoogleLoading(true);
-    try {
-      const user = await loginWithGoogle({
-        credential,
-        portalRole: selectedRole,
-      });
-      const from = location.state?.from;
-      const target =
-        from && from !== '/login' && from !== '/unauthorized'
-          ? from
-          : getRoleHomePath(user.role);
-      navigate(target, { replace: true });
-    } catch (err) {
-      setServerError(
-        extractApiError(err, 'Unable to sign in with Google. Please try again.')
-      );
-    } finally {
-      setGoogleLoading(false);
     }
   }
 
@@ -1278,7 +1295,7 @@ export function LoginPage() {
                 </button>
 
                 <GoogleSignInButton
-                  onCredential={handleGoogleCredential}
+                  portalRole={selectedRole}
                   disabled={loginForm.formState.isSubmitting || googleLoading}
                 />
               </form>

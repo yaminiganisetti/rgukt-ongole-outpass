@@ -117,6 +117,24 @@ export function AuthProvider({ children }) {
     return payload.user;
   }, []);
 
+  const exchangeGoogleCode = useCallback(async ({ code, portalRole }) => {
+    const res = await api.post(
+      '/auth/google-exchange',
+      {
+        code,
+        ...(portalRole ? { portalRole } : {}),
+      },
+      { _skipRefresh: true }
+    );
+    const payload = res.data?.data;
+    clearQueryCache();
+    setAccessToken(payload.accessToken);
+    setUser(payload.user);
+    setSessionId(payload.sessionId || null);
+    setSessionHint(true);
+    return payload.user;
+  }, []);
+
   const registerStudent = useCallback(async (values) => {
     const res = await api.post('/auth/register', values, { _skipRefresh: true });
     const payload = res.data?.data;
@@ -156,11 +174,12 @@ export function AuthProvider({ children }) {
       isAuthenticated: Boolean(user),
       login,
       loginWithGoogle,
+      exchangeGoogleCode,
       registerStudent,
       logout,
       reloadProfile,
     }),
-    [user, sessionId, initializing, login, loginWithGoogle, registerStudent, logout, reloadProfile]
+    [user, sessionId, initializing, login, loginWithGoogle, exchangeGoogleCode, registerStudent, logout, reloadProfile]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

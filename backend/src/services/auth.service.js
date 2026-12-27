@@ -26,6 +26,28 @@ const {
   isAuthorizedWardenUser,
 } = require('../config/authorizedWardens');
 
+// In-memory single-use handoff codes for Google redirect login (60s TTL, never stored in DB)
+const googleHandoffStore = new Map();
+const GOOGLE_HANDOFF_TTL_MS = 60 * 1000;
+
+function pruneGoogleHandoffs() {
+  const now = Date.now();
+  for (const [k, entry] of googleHandoffStore.entries()) {
+    if (!entry || entry.expiresAt <= now) googleHandoffStore.delete(k);
+  }
+  if (googleHandoffStore.size > 500) {
+    const oldestKey = googleHandoffStore.keys().next().value;
+    if (oldestKey) googleHandoffStore.delete(oldestKey);
+  }
+}
+
+function resolveSafeFrontendBase() {
+  const configured = (env.FRONTEND_URL || '').trim().replace(/\/+$/, '');
+  if (configured && configured !== 'http://localhost:5173') return configured;
+  const prodOrigin = (env.corsOrigins || []).find((o) => o.startsWith('https://'));
+  return (prodOrigin || configured || 'http://localhost:5173').replace(/\/+$/, '');
+}
+
 const DUMMY_PASSWORD_HASH_PROMISE = hashPassword('TimingEqualizer@2026!');
 
 // In-memory tracking for per-user OTP attempts and resend cooldown (supplemented by DB createdAt check)
@@ -1460,27 +1482,18 @@ function createAuthService(prisma, auditService, options = {}) {
     return ticket.getPayload();
   }
 
-  async function loginWithGoogle({ credential, portalRole, req }) {
-    let payload;
-    try {
-      payload = await verifyGoogleCredential(credential);
-    } catch (err) {
-      if (err instanceof AppError) throw err;
-      logger.warn('Google ID token verification failed', { message: err?.message });
-      throw new AppError(401, 'INVALID_GOOGLE_TOKEN', 'Unable to verify your Google sign-in. Please try again.');
-    }
-
-    const email = String(payload?.email || '').trim().toLowerCase();
-    if (!email || payload?.email_verified !== true) {
+  async function completeGoogleUserLogin({ email, emailVerified, portalRole, req }) {
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    if (!normalizedEmail || emailVerified !== true) {
       throw new AppError(401, 'GOOGLE_EMAIL_UNVERIFIED', 'Your Google account email must be verified to sign in.');
     }
 
-    const user = await prisma.user.findUnique({ where: { email } });
+    const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (!user || user.deletedAt) {
       await auditService.log({
         action: 'AUTH_LOGIN_GOOGLE_UNKNOWN',
         entityType: 'USER',
-        newValues: { email },
+        newValues: { email: normalizedEmail },
         req,
       });
       throw new AppError(
@@ -1557,6 +1570,75 @@ function createAuthService(prisma, auditService, options = {}) {
     return { accessToken, refreshToken, sessionId: session.id, user: profile || sanitizeUser(user) };
   }
 
+  async function loginWithGoogle({ credential, portalRole, req }) {
+    let payload;
+    try {
+      payload = await verifyGoogleCredential(credential);
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      logger.warn('Google ID token verification failed', { message: err?.message });
+      throw new AppError(401, 'INVALID_GOOGLE_TOKEN', 'Unable to verify your Google sign-in. Please try again.');
+    }
+
+    return completeGoogleUserLogin({
+      email: payload?.email,
+      emailVerified: payload?.email_verified,
+      portalRole,
+      req,
+    });
+  }
+
+  async function handleGoogleRedirect({ credential, source, req }) {
+    const frontendBase = resolveSafeFrontendBase();
+    const targetBase =
+      source === 'android'
+        ? 'in.ac.rguktong.campuspass://login'
+        : `${frontendBase}/login`;
+
+    try {
+      if (!credential) {
+        throw new AppError(400, 'MISSING_CREDENTIAL', 'Google sign-in response was empty.');
+      }
+      const payload = await verifyGoogleCredential(credential);
+      const email = String(payload?.email || '').trim().toLowerCase();
+      if (!email || payload?.email_verified !== true) {
+        throw new AppError(401, 'GOOGLE_EMAIL_UNVERIFIED', 'Your Google account email must be verified.');
+      }
+
+      pruneGoogleHandoffs();
+      const code = crypto.randomBytes(32).toString('base64url');
+      googleHandoffStore.set(code, {
+        email,
+        emailVerified: true,
+        expiresAt: Date.now() + GOOGLE_HANDOFF_TTL_MS,
+      });
+
+      return `${targetBase}?google_code=${encodeURIComponent(code)}`;
+    } catch (err) {
+      logger.warn('Google redirect sign-in failed', { message: err?.message });
+      const msg = err instanceof AppError ? err.message : 'Unable to complete Google sign-in. Please try again.';
+      return `${targetBase}?google_error=${encodeURIComponent(msg)}`;
+    }
+  }
+
+  async function exchangeGoogleCode({ code, portalRole, req }) {
+    pruneGoogleHandoffs();
+    const key = String(code || '').trim();
+    const entry = googleHandoffStore.get(key);
+    googleHandoffStore.delete(key);
+
+    if (!entry || entry.expiresAt <= Date.now()) {
+      throw new AppError(401, 'INVALID_GOOGLE_CODE', 'Google sign-in link expired. Please try again.');
+    }
+
+    return completeGoogleUserLogin({
+      email: entry.email,
+      emailVerified: entry.emailVerified,
+      portalRole,
+      req,
+    });
+  }
+
   return {
     loadUserProfile,
     updateMyProfile,
@@ -1567,6 +1649,8 @@ function createAuthService(prisma, auditService, options = {}) {
     login,
     getGoogleConfig,
     loginWithGoogle,
+    handleGoogleRedirect,
+    exchangeGoogleCode,
     refresh,
     logout,
     forgotPassword,

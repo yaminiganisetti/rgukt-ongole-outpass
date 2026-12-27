@@ -92,6 +92,34 @@ function createAuthController(authService) {
         return next(err);
       }
     },
+    async googleRedirect(req, res) {
+      // Google Identity Services sends g_csrf_token in both body and cookie for CSRF protection.
+      const bodyCsrf = req.body?.g_csrf_token;
+      const cookieCsrf = req.cookies?.g_csrf_token;
+      if (cookieCsrf && bodyCsrf && bodyCsrf !== cookieCsrf) {
+        const redirectUrl = await authService.handleGoogleRedirect({ credential: '', source: req.query?.source, req });
+        return res.redirect(302, redirectUrl);
+      }
+      const redirectUrl = await authService.handleGoogleRedirect({
+        credential: req.body?.credential || '',
+        source: req.query?.source,
+        req,
+      });
+      return res.redirect(302, redirectUrl);
+    },
+    async googleExchange(req, res, next) {
+      try {
+        const result = await authService.exchangeGoogleCode({
+          code: req.body.code,
+          portalRole: req.body.portalRole,
+          req,
+        });
+        setRefreshCookie(res, result.refreshToken);
+        return sendSuccess(res, { accessToken: result.accessToken, sessionId: result.sessionId, user: result.user }, 'Signed in with Google');
+      } catch (err) {
+        return next(err);
+      }
+    },
     async refresh(req, res, next) {
       try {
         const result = await authService.refresh({ refreshToken: readRefreshCookie(req), req });

@@ -8,7 +8,16 @@ function isEmbeddedWebView() {
   if (typeof window === 'undefined') return false;
   if (window.Capacitor?.isNativePlatform?.()) return true;
   const ua = navigator.userAgent || '';
-  return /; wv\)/i.test(ua) || (/Android/i.test(ua) && /Version\/[\d.]+/i.test(ua) && !/Chrome\/[\d.]+\s+Mobile\s+Safari/i.test(ua));
+  return (
+    /; wv\)/i.test(ua) ||
+    (/Android/i.test(ua) && /Version\/[\d.]+/i.test(ua) && !/Chrome\/[\d.]+\s+Mobile\s+Safari/i.test(ua))
+  );
+}
+
+function getGoogleRedirectUri() {
+  const configuredBase = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+  const base = configuredBase || `${window.location.origin}/api`;
+  return `${base}/auth/google-redirect`;
 }
 
 function loadGoogleClientId() {
@@ -46,18 +55,21 @@ function loadGsiScript() {
   return gsiScriptPromise;
 }
 
-export function GoogleSignInButton({ onCredential, disabled = false }) {
+export function GoogleSignInButton({ portalRole = 'STUDENT', disabled = false }) {
   const containerRef = useRef(null);
-  const callbackRef = useRef(onCredential);
   const [ready, setReady] = useState(false);
   const inWebView = isEmbeddedWebView();
 
   useEffect(() => {
-    callbackRef.current = onCredential;
-  }, [onCredential]);
+    try {
+      window.sessionStorage.setItem('cp_google_portal_role', portalRole);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [portalRole]);
 
   useEffect(() => {
-    // Google Identity Services popup OAuth breaks inside Android WebViews (leaves a white page).
+    // Embedded Android WebViews are blocked by Google OAuth policy (disallowed_useragent).
     if (inWebView) return undefined;
 
     let active = true;
@@ -69,12 +81,8 @@ export function GoogleSignInButton({ onCredential, disabled = false }) {
 
       window.google.accounts.id.initialize({
         client_id: clientId,
-        callback: (response) => {
-          if (response?.credential && typeof callbackRef.current === 'function') {
-            callbackRef.current(response.credential);
-          }
-        },
-        ux_mode: 'popup',
+        ux_mode: 'redirect',
+        login_uri: getGoogleRedirectUri(),
         use_fedcm_for_prompt: false,
         auto_select: false,
       });
