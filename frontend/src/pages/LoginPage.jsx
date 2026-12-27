@@ -80,7 +80,7 @@ const ADMIN_ROLE_TAB = {
 const ALL_ROLE_TABS = [...PRIMARY_ROLE_TABS, ADMIN_ROLE_TAB];
 
 export function LoginPage() {
-  const { login, exchangeGoogleCode, registerStudent } = useAuth();
+  const { login, loginWithGoogle, exchangeGoogleCode, registerStudent } = useAuth();
   const [googleLoading, setGoogleLoading] = useState(false);
   const handledGoogleRedirectRef = useRef(false);
   const navigate = useNavigate();
@@ -341,6 +341,29 @@ export function LoginPage() {
         setGoogleLoading(false);
       });
   }, [exchangeGoogleCode, navigate]);
+
+  async function handleNativeGoogleCredential(credential) {
+    setServerError('');
+    setGoogleLoading(true);
+    try {
+      const user = await loginWithGoogle({
+        credential,
+        portalRole: selectedRole,
+      });
+      const from = location.state?.from;
+      const target =
+        from && from !== '/login' && from !== '/unauthorized'
+          ? from
+          : getRoleHomePath(user.role);
+      navigate(target, { replace: true });
+    } catch (err) {
+      setServerError(
+        extractApiError(err, 'Unable to sign in with Google. Please try again.')
+      );
+    } finally {
+      setGoogleLoading(false);
+    }
+  }
 
   async function onLoginSubmit(values) {
     setServerError('');
@@ -1297,6 +1320,8 @@ export function LoginPage() {
                 <GoogleSignInButton
                   portalRole={selectedRole}
                   disabled={loginForm.formState.isSubmitting || googleLoading}
+                  onNativeCredential={handleNativeGoogleCredential}
+                  onError={(msg) => setServerError(msg)}
                 />
               </form>
             )}
