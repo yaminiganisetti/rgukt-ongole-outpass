@@ -112,8 +112,56 @@ export function EmptyState({ icon: Icon, title, description }) {
 export function PageLoader({ label = 'Loading CampusPass...' }) {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-surface-bg">
-      <Spinner size="lg" />
-      <p className="text-sm font-medium text-surface-muted">{label}</p>
+      <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white p-1 shadow-sm ring-1 ring-surface-border overflow-hidden">
+        <img
+          src="/rgukt-logo.jpg"
+          alt="RGUKT Ongole Logo"
+          className="h-full w-full object-contain rounded-lg"
+        />
+      </div>
+      <p className="text-xs font-semibold tracking-wide text-surface-muted">{label}</p>
+    </div>
+  );
+}
+
+export function DashboardSkeleton({ cards = 5 }) {
+  return (
+    <div className="space-y-5 animate-pulse" aria-busy="true" aria-label="Loading content">
+      <div className={`grid grid-cols-2 sm:grid-cols-3 ${cards >= 6 ? 'lg:grid-cols-6' : 'lg:grid-cols-5'} gap-3`}>
+        {Array.from({ length: cards }).map((_, idx) => (
+          <div key={idx} className="card-panel p-4 flex items-center justify-between gap-3">
+            <div className="space-y-2 flex-1">
+              <div className="h-2.5 w-14 rounded bg-slate-200" />
+              <div className="h-6 w-10 rounded bg-slate-200" />
+            </div>
+            <div className="h-9 w-9 rounded-lg bg-slate-100 shrink-0" />
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="card-panel p-5 space-y-3">
+          <div className="h-4 w-24 rounded bg-slate-200" />
+          <div className="h-3 w-full rounded bg-slate-100" />
+          <div className="h-3 w-5/6 rounded bg-slate-100" />
+          <div className="h-3 w-2/3 rounded bg-slate-100" />
+        </div>
+        <div className="card-panel p-5 lg:col-span-2 space-y-3">
+          <div className="h-4 w-36 rounded bg-slate-200" />
+          <div className="h-10 w-full rounded bg-slate-100" />
+          <div className="h-10 w-full rounded bg-slate-100" />
+          <div className="h-10 w-full rounded bg-slate-100" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function ListSkeleton({ rows = 5 }) {
+  return (
+    <div className="space-y-3 py-2 animate-pulse" aria-busy="true" aria-label="Loading list">
+      {Array.from({ length: rows }).map((_, idx) => (
+        <div key={idx} className="h-12 w-full rounded-lg bg-slate-100" />
+      ))}
     </div>
   );
 }

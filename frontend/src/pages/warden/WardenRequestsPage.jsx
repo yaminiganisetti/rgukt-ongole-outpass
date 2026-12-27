@@ -3,8 +3,9 @@ import { Link } from 'react-router-dom';
 import { FileText, Search } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
 import { WardenDutyCard } from '../../components/warden/WardenDutyCard';
-import { Alert, Badge, EmptyState, Spinner } from '../../components/ui/Primitives';
+import { Alert, Badge, EmptyState, ListSkeleton } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
+import { getCached, setCached } from '../../lib/queryCache';
 import { formatCategoryLabel, formatDateTimeIST, getStatusMeta } from '../../lib/format';
 import { OUTPASS_CATEGORY_OPTIONS } from '../../lib/outpassSchemas';
 
@@ -21,33 +22,46 @@ const SCOPE_TITLES = {
 
 export function WardenRequestsPage({ scope = 'pending' }) {
   const title = SCOPE_TITLES[scope] || SCOPE_TITLES.all;
-  const [items, setItems] = useState([]);
-  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
-  const [requiresOnDuty, setRequiresOnDuty] = useState(false);
+  const initialCache = getCached(`warden:req:${scope}:1:`);
+  const [items, setItems] = useState(() => initialCache?.items || []);
+  const [pagination, setPagination] = useState(() => initialCache?.meta || { page: 1, totalPages: 1, total: 0 });
+  const [requiresOnDuty, setRequiresOnDuty] = useState(() => Boolean(initialCache?.meta?.requiresOnDuty));
   const [category, setCategory] = useState('');
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [error, setError] = useState('');
   const lastDutyRef = useRef(null);
 
   const loadList = useCallback(
     async (page = 1) => {
-      setLoading(true);
+      const trimmedSearch = search.trim();
+      const cacheKey = trimmedSearch ? null : `warden:req:${scope}:${page}:${category}`;
+      const cached = cacheKey ? getCached(cacheKey) : null;
+      if (cached) {
+        setItems(cached.items);
+        setPagination(cached.meta);
+        setRequiresOnDuty(Boolean(cached.meta?.requiresOnDuty));
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
       setError('');
       try {
         const params = { page, limit: 15, scope };
         if (category) params.category = category;
-        if (search.trim()) params.search = search.trim();
+        if (trimmedSearch) params.search = trimmedSearch;
         const res = await api.get('/warden/requests', { params });
         const meta = res.data?.meta || { page: 1, totalPages: 1, total: 0 };
-        setItems(res.data?.data || []);
+        const nextItems = res.data?.data || [];
+        if (cacheKey) setCached(cacheKey, { items: nextItems, meta });
+        setItems(nextItems);
         setPagination(meta);
         setRequiresOnDuty(Boolean(meta.requiresOnDuty));
         if (meta.requiresOnDuty) {
           lastDutyRef.current = false;
         }
       } catch (err) {
-        setError(extractApiError(err, 'Unable to load hostel requests.'));
+        if (!cached) setError(extractApiError(err, 'Unable to load hostel requests.'));
       } finally {
         setLoading(false);
       }
@@ -70,9 +84,13 @@ export function WardenRequestsPage({ scope = 'pending' }) {
   );
 
   useEffect(() => {
+    if (!search.trim()) {
+      loadList(1);
+      return undefined;
+    }
     const t = setTimeout(() => loadList(1), 200);
     return () => clearTimeout(t);
-  }, [loadList]);
+  }, [loadList, search]);
 
   return (
     <AppShell title={title}>
@@ -116,10 +134,8 @@ export function WardenRequestsPage({ scope = 'pending' }) {
           </Alert>
         )}
 
-        {loading ? (
-          <div className="py-12 flex justify-center">
-            <Spinner />
-          </div>
+        {loading && items.length === 0 ? (
+          <ListSkeleton rows={5} />
         ) : requiresOnDuty ? (
           <EmptyState
             icon={FileText}

@@ -2,25 +2,30 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { QrCode, MapPin, LogOut, LogIn, ShieldAlert, ArrowRight } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
-import { Alert, Badge, EmptyState, Spinner, StatCard } from '../../components/ui/Primitives';
+import { Alert, Badge, DashboardSkeleton, EmptyState, StatCard } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
+import { getCached, setCached } from '../../lib/queryCache';
 import { formatDateTimeIST } from '../../lib/format';
 
 export function SecurityDashboardPage() {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(() => getCached('security:dashboard'));
+  const [loading, setLoading] = useState(() => !getCached('security:dashboard'));
   const [error, setError] = useState('');
 
   useEffect(() => {
     let active = true;
     async function load() {
-      setLoading(true);
+      if (!getCached('security:dashboard')) setLoading(true);
       setError('');
       try {
         const res = await api.get('/security/dashboard');
-        if (active) setData(res.data?.data || null);
+        const next = res.data?.data || null;
+        if (next) setCached('security:dashboard', next);
+        if (active) setData(next);
       } catch (err) {
-        if (active) setError(extractApiError(err, 'Unable to load security dashboard.'));
+        if (active && !getCached('security:dashboard')) {
+          setError(extractApiError(err, 'Unable to load security dashboard.'));
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -49,10 +54,8 @@ export function SecurityDashboardPage() {
         </Alert>
       )}
 
-      {loading ? (
-        <div className="py-16 flex justify-center">
-          <Spinner size="lg" />
-        </div>
+      {loading && !data ? (
+        <DashboardSkeleton cards={5} />
       ) : data ? (
         <div className="space-y-5">
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">

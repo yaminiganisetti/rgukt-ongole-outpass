@@ -53,6 +53,14 @@
   .btn-primary {
     @apply inline-flex items-center justify-center gap-2 rounded-lg bg-brand-700 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-800 active:bg-brand-900 focus:outline-none focus:ring-2 focus:ring-brand-600/40 focus:ring-offset-1 disabled:opacity-60 disabled:cursor-not-allowed;
   }
+  @media (max-width: 1023px) {
+    header .btn-primary {
+      @apply bg-white text-brand-700 hover:bg-brand-50 active:bg-brand-100;
+    }
+    header .btn-secondary {
+      @apply border-white/25 bg-white/15 text-white hover:bg-white/25 active:bg-white/30;
+    }
+  }
   .btn-secondary {
     @apply inline-flex items-center justify-center gap-2 rounded-lg border border-surface-border bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 active:bg-slate-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-600/30 focus:ring-offset-1 disabled:opacity-60 disabled:cursor-not-allowed;
   }

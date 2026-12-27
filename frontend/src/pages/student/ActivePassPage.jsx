@@ -3,25 +3,30 @@ import { Link } from 'react-router-dom';
 import { PlusCircle, QrCode } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
 import { DigitalPassQrCard } from '../../components/outpass/DigitalPassQrCard';
-import { Alert, Badge, EmptyState, Spinner } from '../../components/ui/Primitives';
+import { Alert, Badge, EmptyState, ListSkeleton } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
+import { getCached, setCached } from '../../lib/queryCache';
 import { formatCategoryLabel, formatDateTimeIST, getStatusMeta } from '../../lib/format';
 
 export function ActivePassPage() {
-  const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState(() => getCached('student:active-pass') || []);
+  const [loading, setLoading] = useState(() => !getCached('student:active-pass'));
   const [error, setError] = useState('');
 
   useEffect(() => {
     let active = true;
     async function load() {
-      setLoading(true);
+      if (!getCached('student:active-pass')) setLoading(true);
       setError('');
       try {
         const res = await api.get('/outpasses/my', { params: { scope: 'active', limit: 20 } });
-        if (active) setItems(res.data?.data || []);
+        const next = res.data?.data || [];
+        setCached('student:active-pass', next);
+        if (active) setItems(next);
       } catch (err) {
-        if (active) setError(extractApiError(err, 'Unable to load active passes.'));
+        if (active && !getCached('student:active-pass')) {
+          setError(extractApiError(err, 'Unable to load active passes.'));
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -48,9 +53,9 @@ export function ActivePassPage() {
         </Alert>
       )}
 
-      {loading ? (
-        <div className="py-16 flex justify-center">
-          <Spinner size="lg" />
+      {loading && items.length === 0 ? (
+        <div className="card-panel p-5">
+          <ListSkeleton rows={4} />
         </div>
       ) : items.length === 0 ? (
         <div className="card-panel p-6">

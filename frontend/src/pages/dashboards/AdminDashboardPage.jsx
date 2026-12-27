@@ -10,25 +10,30 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
-import { Alert, Badge, EmptyState, Spinner, StatCard } from '../../components/ui/Primitives';
+import { Alert, Badge, DashboardSkeleton, EmptyState, StatCard } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
+import { getCached, setCached } from '../../lib/queryCache';
 import { formatDateTimeIST, formatRoleLabel } from '../../lib/format';
 
 export function AdminDashboardPage() {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(() => getCached('admin:dashboard'));
+  const [loading, setLoading] = useState(() => !getCached('admin:dashboard'));
   const [error, setError] = useState('');
 
   useEffect(() => {
     let active = true;
     async function load() {
-      setLoading(true);
+      if (!getCached('admin:dashboard')) setLoading(true);
       setError('');
       try {
         const res = await api.get('/admin/dashboard');
-        if (active) setData(res.data?.data || null);
+        const next = res.data?.data || null;
+        if (next) setCached('admin:dashboard', next);
+        if (active) setData(next);
       } catch (err) {
-        if (active) setError(extractApiError(err, 'Unable to load admin dashboard.'));
+        if (active && !getCached('admin:dashboard')) {
+          setError(extractApiError(err, 'Unable to load admin dashboard.'));
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -49,10 +54,8 @@ export function AdminDashboardPage() {
         </Alert>
       )}
 
-      {loading ? (
-        <div className="py-16 flex justify-center">
-          <Spinner size="lg" />
-        </div>
+      {loading && !data ? (
+        <DashboardSkeleton cards={6} />
       ) : data ? (
         <div className="space-y-5">
           {summary.unassignedRequests > 0 && (

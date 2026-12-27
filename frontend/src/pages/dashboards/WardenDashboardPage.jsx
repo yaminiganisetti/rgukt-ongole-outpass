@@ -11,18 +11,19 @@ import {
 } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
 import { WardenDutyCard } from '../../components/warden/WardenDutyCard';
-import { Alert, Badge, EmptyState, Spinner, StatCard } from '../../components/ui/Primitives';
+import { Alert, Badge, DashboardSkeleton, EmptyState, StatCard } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
+import { getCached, setCached } from '../../lib/queryCache';
 import { formatCategoryLabel, formatDateTimeIST, getStatusMeta } from '../../lib/format';
 
 export function WardenDashboardPage() {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(() => getCached('warden:dashboard'));
+  const [loading, setLoading] = useState(() => !getCached('warden:dashboard'));
   const [error, setError] = useState('');
   const lastDutyRef = useRef(null);
 
   const loadDashboard = useCallback(async ({ silent = false } = {}) => {
-    if (!silent) setLoading(true);
+    if (!silent && !getCached('warden:dashboard')) setLoading(true);
     setError('');
     try {
       const res = await api.get('/warden/dashboard');
@@ -30,9 +31,12 @@ export function WardenDashboardPage() {
       if (next?.warden) {
         lastDutyRef.current = Boolean(next.warden.isOnDuty);
       }
+      if (next) setCached('warden:dashboard', next);
       setData(next);
     } catch (err) {
-      setError(extractApiError(err, 'Unable to load warden dashboard.'));
+      if (!getCached('warden:dashboard')) {
+        setError(extractApiError(err, 'Unable to load warden dashboard.'));
+      }
     } finally {
       if (!silent) setLoading(false);
     }
@@ -72,10 +76,8 @@ export function WardenDashboardPage() {
         </Alert>
       )}
 
-      {loading ? (
-        <div className="py-16 flex justify-center">
-          <Spinner size="lg" />
-        </div>
+      {loading && !data ? (
+        <DashboardSkeleton cards={6} />
       ) : data ? (
         <div className="space-y-5">
           <WardenDutyCard onStatusChange={handleDutyChange} />

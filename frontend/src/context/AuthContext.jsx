@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, setAccessToken, setOnUnauthorized } from '../lib/api';
+import { clearQueryCache } from '../lib/queryCache';
 
 const AuthContext = createContext(null);
 
@@ -16,6 +17,7 @@ export function AuthProvider({ children }) {
     setAccessToken(null);
     setUser(null);
     setSessionId(null);
+    clearQueryCache();
   }, []);
 
   useEffect(() => {
@@ -64,6 +66,7 @@ export function AuthProvider({ children }) {
       { _skipRefresh: true }
     );
     const payload = res.data?.data;
+    clearQueryCache();
     setAccessToken(payload.accessToken);
     setUser(payload.user);
     setSessionId(payload.sessionId || null);
@@ -73,6 +76,7 @@ export function AuthProvider({ children }) {
   const registerStudent = useCallback(async (values) => {
     const res = await api.post('/auth/register', values, { _skipRefresh: true });
     const payload = res.data?.data;
+    clearQueryCache();
     setAccessToken(payload.accessToken);
     setUser(payload.user);
     setSessionId(payload.sessionId || null);

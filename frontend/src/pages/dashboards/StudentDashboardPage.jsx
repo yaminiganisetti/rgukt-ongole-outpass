@@ -11,25 +11,30 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
-import { Alert, Badge, EmptyState, Spinner, StatCard } from '../../components/ui/Primitives';
+import { Alert, Badge, DashboardSkeleton, EmptyState, StatCard } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
+import { getCached, setCached } from '../../lib/queryCache';
 import { formatCategoryLabel, formatDateTimeIST, getStatusMeta } from '../../lib/format';
 
 export function StudentDashboardPage() {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(() => getCached('student:dashboard'));
+  const [loading, setLoading] = useState(() => !getCached('student:dashboard'));
   const [error, setError] = useState('');
 
   useEffect(() => {
     let active = true;
     async function load() {
-      setLoading(true);
+      if (!getCached('student:dashboard')) setLoading(true);
       setError('');
       try {
         const res = await api.get('/students/dashboard');
-        if (active) setData(res.data?.data || null);
+        const next = res.data?.data || null;
+        if (next) setCached('student:dashboard', next);
+        if (active) setData(next);
       } catch (err) {
-        if (active) setError(extractApiError(err, 'Unable to load student dashboard.'));
+        if (active && !getCached('student:dashboard')) {
+          setError(extractApiError(err, 'Unable to load student dashboard.'));
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -65,10 +70,8 @@ export function StudentDashboardPage() {
         </Alert>
       )}
 
-      {loading ? (
-        <div className="py-16 flex justify-center">
-          <Spinner size="lg" />
-        </div>
+      {loading && !data ? (
+        <DashboardSkeleton cards={5} />
       ) : data ? (
         <div className="space-y-5">
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">

@@ -2,37 +2,50 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Bell, CheckCheck } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
-import { Alert, Badge, EmptyState, Spinner } from '../../components/ui/Primitives';
+import { Alert, Badge, EmptyState, ListSkeleton } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
+import { getCached, setCached } from '../../lib/queryCache';
 import { formatDateTimeIST } from '../../lib/format';
 import { useAuth } from '../../context/AuthContext';
 
 export function NotificationsPage() {
   const { user } = useAuth();
-  const [items, setItems] = useState([]);
+  const initialCache = getCached('notifications:false');
+  const [items, setItems] = useState(() => initialCache?.items || []);
 
   function getOutpassLink(outpassId) {
     if (user?.role === 'WARDEN') return `/warden/requests/${outpassId}`;
     return `/student/applications/${outpassId}`;
   }
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [unreadCount, setUnreadCount] = useState(() => initialCache?.unreadCount || 0);
   const [unreadOnly, setUnreadOnly] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState(null);
 
   const loadNotifications = useCallback(async () => {
-    setLoading(true);
+    const cacheKey = `notifications:${unreadOnly}`;
+    const cached = getCached(cacheKey);
+    if (cached) {
+      setItems(cached.items);
+      setUnreadCount(cached.unreadCount);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError('');
     try {
       const res = await api.get('/notifications', {
         params: { page: 1, limit: 30, ...(unreadOnly ? { unreadOnly: 'true' } : {}) },
       });
       const payload = res.data?.data || {};
-      setItems(payload.items || []);
-      setUnreadCount(payload.unreadCount || 0);
+      const nextItems = payload.items || [];
+      const nextUnread = payload.unreadCount || 0;
+      setCached(cacheKey, { items: nextItems, unreadCount: nextUnread });
+      setItems(nextItems);
+      setUnreadCount(nextUnread);
     } catch (err) {
-      setError(extractApiError(err, 'Unable to load notifications.'));
+      if (!cached) setError(extractApiError(err, 'Unable to load notifications.'));
     } finally {
       setLoading(false);
     }
@@ -116,10 +129,8 @@ export function NotificationsPage() {
           </Alert>
         )}
 
-        {loading ? (
-          <div className="py-12 flex justify-center">
-            <Spinner />
-          </div>
+        {loading && items.length === 0 ? (
+          <ListSkeleton rows={5} />
         ) : items.length === 0 ? (
           <EmptyState
             icon={Bell}
