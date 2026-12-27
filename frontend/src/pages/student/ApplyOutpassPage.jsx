@@ -4,8 +4,9 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { CalendarClock, MapPin, Send, UserCheck } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
-import { Alert, Spinner } from '../../components/ui/Primitives';
+import { Alert, ListSkeleton, Spinner } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
+import { getCached, setCached } from '../../lib/queryCache';
 import {
   OUTPASS_CATEGORY_OPTIONS,
   applyOutpassSchema,
@@ -23,8 +24,8 @@ function getTodayIST() {
 
 export function ApplyOutpassPage() {
   const navigate = useNavigate();
-  const [student, setStudent] = useState(null);
-  const [loadingProfile, setLoadingProfile] = useState(true);
+  const [student, setStudent] = useState(() => getCached('student:me'));
+  const [loadingProfile, setLoadingProfile] = useState(() => !getCached('student:me'));
   const [serverError, setServerError] = useState('');
 
   const today = getTodayIST();
@@ -51,15 +52,18 @@ export function ApplyOutpassPage() {
   useEffect(() => {
     let active = true;
     async function loadProfile() {
-      setLoadingProfile(true);
+      if (!getCached('student:me')) setLoadingProfile(true);
       try {
         const res = await api.get('/students/me');
         const profile = res.data?.data || null;
+        if (profile) setCached('student:me', profile);
         if (active && profile) {
           setStudent(profile);
         }
       } catch (err) {
-        if (active) setServerError(extractApiError(err, 'Unable to load your student profile.'));
+        if (active && !getCached('student:me')) {
+          setServerError(extractApiError(err, 'Unable to load your student profile.'));
+        }
       } finally {
         if (active) setLoadingProfile(false);
       }
@@ -113,9 +117,9 @@ export function ApplyOutpassPage() {
 
   return (
     <AppShell title="Apply for Outpass">
-      {loadingProfile ? (
-        <div className="py-16 flex justify-center">
-          <Spinner size="lg" />
+      {loadingProfile && !student ? (
+        <div className="card-panel p-5 max-w-2xl">
+          <ListSkeleton rows={5} />
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">

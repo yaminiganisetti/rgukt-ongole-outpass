@@ -1,33 +1,47 @@
 import { useCallback, useEffect, useState } from 'react';
 import { History, Search } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
-import { Alert, Badge, EmptyState, Spinner } from '../../components/ui/Primitives';
+import { Alert, Badge, EmptyState, ListSkeleton } from '../../components/ui/Primitives';
 import { api, extractApiError } from '../../lib/api';
+import { getCached, setCached } from '../../lib/queryCache';
 import { formatDateTimeIST } from '../../lib/format';
 
 export function SecurityMovementsPage() {
-  const [items, setItems] = useState([]);
-  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
+  const initialCache = getCached('security:movements:1::');
+  const [items, setItems] = useState(() => initialCache?.items || []);
+  const [pagination, setPagination] = useState(() => initialCache?.meta || { page: 1, totalPages: 1, total: 0 });
   const [movementType, setMovementType] = useState('');
   const [isSuccess, setIsSuccess] = useState('');
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [error, setError] = useState('');
 
   const loadList = useCallback(
     async (page = 1) => {
-      setLoading(true);
+      const trimmedSearch = search.trim();
+      const cacheKey = trimmedSearch ? null : `security:movements:${page}:${movementType}:${isSuccess}`;
+      const cached = cacheKey ? getCached(cacheKey) : null;
+      if (cached) {
+        setItems(cached.items);
+        setPagination(cached.meta);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
       setError('');
       try {
         const params = { page, limit: 20 };
         if (movementType) params.movementType = movementType;
         if (isSuccess) params.isSuccess = isSuccess;
-        if (search.trim()) params.search = search.trim();
+        if (trimmedSearch) params.search = trimmedSearch;
         const res = await api.get('/security/movements', { params });
-        setItems(res.data?.data || []);
-        setPagination(res.data?.meta || { page: 1, totalPages: 1, total: 0 });
+        const nextItems = res.data?.data || [];
+        const nextMeta = res.data?.meta || { page: 1, totalPages: 1, total: 0 };
+        if (cacheKey) setCached(cacheKey, { items: nextItems, meta: nextMeta });
+        setItems(nextItems);
+        setPagination(nextMeta);
       } catch (err) {
-        setError(extractApiError(err, 'Unable to load movement logs.'));
+        if (!cached) setError(extractApiError(err, 'Unable to load movement logs.'));
       } finally {
         setLoading(false);
       }
@@ -36,9 +50,13 @@ export function SecurityMovementsPage() {
   );
 
   useEffect(() => {
+    if (!search.trim()) {
+      loadList(1);
+      return undefined;
+    }
     const t = setTimeout(() => loadList(1), 200);
     return () => clearTimeout(t);
-  }, [loadList]);
+  }, [loadList, search]);
 
   return (
     <AppShell title="Movements">
@@ -81,8 +99,8 @@ export function SecurityMovementsPage() {
 
         {error && <Alert tone="error" className="mb-4">{error}</Alert>}
 
-        {loading ? (
-          <div className="py-12 flex justify-center"><Spinner /></div>
+        {loading && items.length === 0 ? (
+          <ListSkeleton rows={5} />
         ) : items.length === 0 ? (
           <EmptyState icon={History} title="No records" />
         ) : (

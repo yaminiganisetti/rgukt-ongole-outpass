@@ -3,6 +3,27 @@ import { api, setAccessToken, setOnUnauthorized } from '../lib/api';
 import { clearQueryCache } from '../lib/queryCache';
 
 const AuthContext = createContext(null);
+const SESSION_HINT_KEY = 'campuspass_has_session';
+
+function hasSessionHint() {
+  try {
+    return window.localStorage.getItem(SESSION_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setSessionHint(active) {
+  try {
+    if (active) {
+      window.localStorage.setItem(SESSION_HINT_KEY, '1');
+    } else {
+      window.localStorage.removeItem(SESSION_HINT_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 // Module-level promise deduplicates /auth/refresh across React 18 StrictMode double-mounts
 // so a single cookie rotation never triggers TOKEN_REUSE_DETECTED.
@@ -11,18 +32,21 @@ let initialRefreshPromise = null;
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [sessionId, setSessionId] = useState(null);
-  const [initializing, setInitializing] = useState(true);
+  const [initializing, setInitializing] = useState(() => hasSessionHint());
 
   const clearAuth = useCallback(() => {
     setAccessToken(null);
     setUser(null);
     setSessionId(null);
+    setSessionHint(false);
     clearQueryCache();
   }, []);
 
   useEffect(() => {
     setOnUnauthorized(clearAuth);
     let mounted = true;
+    const hadHint = hasSessionHint();
+
     async function bootstrap() {
       try {
         if (!initialRefreshPromise) {
@@ -40,9 +64,10 @@ export function AuthProvider({ children }) {
           setAccessToken(payload.accessToken);
           setUser(payload.user);
           setSessionId(payload.sessionId || null);
+          setSessionHint(true);
         }
       } catch {
-        if (mounted) clearAuth();
+        if (mounted && hadHint) clearAuth();
       } finally {
         if (mounted) setInitializing(false);
       }
@@ -70,6 +95,7 @@ export function AuthProvider({ children }) {
     setAccessToken(payload.accessToken);
     setUser(payload.user);
     setSessionId(payload.sessionId || null);
+    setSessionHint(true);
     return payload.user;
   }, []);
 
@@ -80,6 +106,7 @@ export function AuthProvider({ children }) {
     setAccessToken(payload.accessToken);
     setUser(payload.user);
     setSessionId(payload.sessionId || null);
+    setSessionHint(true);
     return payload.user;
   }, []);
 

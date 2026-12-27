@@ -4,9 +4,10 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { FileCheck2, Phone, Save, Upload, UserCircle, X } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
 import { IdCardPreviewGrid } from '../../components/outpass/IdCardPreviewGrid';
-import { Alert, Badge, Spinner } from '../../components/ui/Primitives';
+import { Alert, Badge, ListSkeleton, Spinner } from '../../components/ui/Primitives';
 import { useAuth } from '../../context/AuthContext';
 import { api, extractApiError } from '../../lib/api';
+import { getCached, setCached } from '../../lib/queryCache';
 import { compressIdCardImage } from '../../lib/imageUtils';
 import { ACADEMIC_YEAR_OPTIONS } from '../../lib/authSchemas';
 import { contactProfileSchema } from '../../lib/outpassSchemas';
@@ -20,9 +21,9 @@ import { scanIdCardSmart, scanUndertakingSmart } from '../../lib/documentScanner
 
 export function StudentProfilePage() {
   const { reloadProfile } = useAuth();
-  const [student, setStudent] = useState(null);
-  const [hostels, setHostels] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [student, setStudent] = useState(() => getCached('student:me'));
+  const [hostels, setHostels] = useState(() => getCached('auth:hostels') || []);
+  const [loading, setLoading] = useState(() => !getCached('student:me'));
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -59,7 +60,23 @@ export function StudentProfilePage() {
   useEffect(() => {
     let active = true;
     async function load() {
-      setLoading(true);
+      const cachedProfile = getCached('student:me');
+      if (cachedProfile) {
+        setIdPhones(cachedProfile.extractedIdPhones || []);
+        setUndPhones(cachedProfile.extractedUndertakingPhones || []);
+        reset({
+          fullName: cachedProfile.fullName || '',
+          academicYear: cachedProfile.academicYear || 'E1',
+          departmentName: cachedProfile.departmentName || 'Engineering',
+          hostelBlockId: cachedProfile.hostelBlock?.id || '',
+          roomNumber: cachedProfile.hostelRoom?.roomNumber || '',
+          emergencyContact: cachedProfile.emergencyContact || '',
+          homeAddress: cachedProfile.homeAddress || '',
+        });
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
       setError('');
       try {
         const [meRes, hostelRes] = await Promise.all([
@@ -67,8 +84,11 @@ export function StudentProfilePage() {
           api.get('/auth/hostels', { _skipRefresh: true }).catch(() => ({ data: { data: { hostels: [] } } })),
         ]);
         const profile = meRes.data?.data || null;
+        const hostelList = hostelRes.data?.data?.hostels || [];
+        if (profile) setCached('student:me', profile);
+        if (hostelList.length) setCached('auth:hostels', hostelList);
         if (active) {
-          setHostels(hostelRes.data?.data?.hostels || []);
+          setHostels(hostelList);
           if (profile) {
             setStudent(profile);
             setIdPhones(profile.extractedIdPhones || []);
@@ -85,7 +105,7 @@ export function StudentProfilePage() {
           }
         }
       } catch (err) {
-        if (active) setError(extractApiError(err, 'Unable to load your profile.'));
+        if (active && !cachedProfile) setError(extractApiError(err, 'Unable to load your profile.'));
       } finally {
         if (active) setLoading(false);
       }
@@ -229,7 +249,11 @@ export function StudentProfilePage() {
       const res = await api.patch('/students/me', payload);
       const updated = res.data?.data;
       if (updated) {
-        setStudent((prev) => ({ ...prev, ...updated }));
+        setStudent((prev) => {
+          const merged = { ...prev, ...updated };
+          setCached('student:me', merged);
+          return merged;
+        });
         setIdPhones(updated.extractedIdPhones || []);
         setUndPhones(updated.extractedUndertakingPhones || []);
       }
@@ -252,9 +276,9 @@ export function StudentProfilePage() {
 
   return (
     <AppShell title="Profile">
-      {loading ? (
-        <div className="py-16 flex justify-center">
-          <Spinner size="lg" />
+      {loading && !student ? (
+        <div className="card-panel p-5 max-w-2xl">
+          <ListSkeleton rows={6} />
         </div>
       ) : student ? (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 max-w-6xl">

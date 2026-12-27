@@ -1,7 +1,7 @@
 // CampusPass Service Worker - Secure Offline Application Shell Only
 // IMPORTANT: Never caches /api/* responses, auth tokens, or private student records.
 
-const CACHE_NAME = 'campuspass-shell-v3';
+const CACHE_NAME = 'campuspass-shell-v4';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
