@@ -4,6 +4,13 @@ import { api } from '../../lib/api';
 let cachedClientIdPromise = null;
 let gsiScriptPromise = null;
 
+function isEmbeddedWebView() {
+  if (typeof window === 'undefined') return false;
+  if (window.Capacitor?.isNativePlatform?.()) return true;
+  const ua = navigator.userAgent || '';
+  return /; wv\)/i.test(ua) || (/Android/i.test(ua) && /Version\/[\d.]+/i.test(ua) && !/Chrome\/[\d.]+\s+Mobile\s+Safari/i.test(ua));
+}
+
 function loadGoogleClientId() {
   const envClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
   if (envClientId) return Promise.resolve(envClientId);
@@ -43,12 +50,16 @@ export function GoogleSignInButton({ onCredential, disabled = false }) {
   const containerRef = useRef(null);
   const callbackRef = useRef(onCredential);
   const [ready, setReady] = useState(false);
+  const inWebView = isEmbeddedWebView();
 
   useEffect(() => {
     callbackRef.current = onCredential;
   }, [onCredential]);
 
   useEffect(() => {
+    // Google Identity Services popup OAuth breaks inside Android WebViews (leaves a white page).
+    if (inWebView) return undefined;
+
     let active = true;
     async function init() {
       const clientId = await loadGoogleClientId();
@@ -64,11 +75,13 @@ export function GoogleSignInButton({ onCredential, disabled = false }) {
           }
         },
         ux_mode: 'popup',
+        use_fedcm_for_prompt: false,
         auto_select: false,
       });
 
+      const parentWidth = containerRef.current.parentElement?.clientWidth || 320;
+      const width = Math.max(240, Math.min(360, parentWidth));
       containerRef.current.innerHTML = '';
-      const width = Math.max(240, Math.min(360, containerRef.current.clientWidth || 320));
       window.google.accounts.id.renderButton(containerRef.current, {
         type: 'standard',
         theme: 'outline',
@@ -84,19 +97,21 @@ export function GoogleSignInButton({ onCredential, disabled = false }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [inWebView]);
+
+  if (inWebView) {
+    return null;
+  }
 
   return (
-    <div className={ready ? 'mt-4' : 'hidden'}>
+    <div className={ready ? 'mt-4' : 'opacity-0 pointer-events-none h-0 overflow-hidden'}>
       <div className="relative mb-3.5 flex items-center justify-center">
         <div className="w-full border-t border-surface-border" />
         <span className="absolute bg-white px-3 text-[11px] font-medium uppercase tracking-wider text-surface-muted">
           or
         </span>
       </div>
-      <div
-        className={`flex justify-center ${disabled ? 'pointer-events-none opacity-60' : ''}`}
-      >
+      <div className={`flex justify-center ${disabled ? 'pointer-events-none opacity-60' : ''}`}>
         <div ref={containerRef} className="w-full flex justify-center min-h-[44px]" />
       </div>
     </div>
