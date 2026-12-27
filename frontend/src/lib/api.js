@@ -32,6 +32,7 @@ const AUTH_SKIP_REFRESH_PATHS = [
   '/auth/refresh',
   '/auth/logout',
   '/auth/forgot-password',
+  '/auth/verify-reset-otp',
   '/auth/reset-password',
 ];
 

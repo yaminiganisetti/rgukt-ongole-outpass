@@ -58,9 +58,15 @@ export function ForgotPasswordPage() {
       setTargetIdentifier(clean);
       setDestinationLabel(data.destinationMasked || clean);
       setExpiresMinutes(data.expiresInMinutes || 10);
-      setCooldown(data.resendCooldownSeconds || 60);
-      setInfoMsg(res.data?.message || data.message || 'OTP generated.');
       setProviderNotConfigured(data.providerConfigured === false);
+      if (data.delivered === false) {
+        setServerError(
+          res.data?.message || data.message || 'Could not deliver the OTP right now. Please try again shortly.'
+        );
+        return;
+      }
+      setCooldown(data.resendCooldownSeconds || 60);
+      setInfoMsg(res.data?.message || data.message || 'OTP sent.');
       verifyForm.reset({ otp: '' });
       setStep('verify');
     } catch (err) {
