@@ -30,12 +30,13 @@ function getSmtpTransporter() {
 }
 
 /**
- * Sends a 6-digit password reset OTP email via Gmail/SMTP (nodemailer) or Resend HTTPS API.
+ * Sends a 6-digit password reset OTP email via Brevo HTTPS API, Resend HTTPS API, or Gmail/SMTP.
  * Honestly reports delivery status - never claims an email was sent unless the provider confirms it.
  */
 async function sendPasswordResetOtpEmail({ to, fullName, otp, expiresMinutes = 15 }) {
   const provider = String(env.EMAIL_PROVIDER || process.env.EMAIL_PROVIDER || 'console').toLowerCase();
   const apiKey = env.RESEND_API_KEY || process.env.RESEND_API_KEY || '';
+  const brevoApiKey = env.BREVO_API_KEY || process.env.BREVO_API_KEY || '';
   const from = env.EMAIL_FROM || process.env.EMAIL_FROM || 'CampusPass <onboarding@resend.dev>';
   const subject = `${otp} is your CampusPass password reset OTP`;
   const text = `Hello ${fullName || 'User'},\n\nYour CampusPass password reset OTP is: ${otp}\n\nThis code expires in ${expiresMinutes} minutes. If you did not request a password reset, please ignore this email.\n\n- RGUKT Ongole CampusPass`;
@@ -50,6 +51,47 @@ async function sendPasswordResetOtpEmail({ to, fullName, otp, expiresMinutes = 1
               <p style="color:#64748b;font-size:12px;">This OTP expires in ${expiresMinutes} minutes. If you did not request this, you can safely ignore this email.</p>
             </div>
           `;
+
+  if (provider === 'brevo') {
+    const senderEmail = (
+      from.includes('<') ? from.split('<')[1].replace('>', '') : from
+    ).trim();
+    const senderName = from.includes('<') ? from.split('<')[0].trim() || 'CampusPass' : 'CampusPass';
+    if (!brevoApiKey || !senderEmail || senderEmail.includes('onboarding@resend.dev')) {
+      return { delivered: false, emailConfigured: false };
+    }
+    try {
+      const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': brevoApiKey,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { name: senderName, email: senderEmail },
+          to: [{ email: to, name: fullName || undefined }],
+          subject,
+          textContent: text,
+          htmlContent: html,
+        }),
+      });
+
+      if (!response.ok) {
+        const body = await response.text().catch(() => '');
+        logger.error('Brevo email provider rejected OTP email', {
+          status: response.status,
+          body: body.slice(0, 300),
+        });
+        return { delivered: false, emailConfigured: true, error: `Email provider error (HTTP ${response.status})` };
+      }
+
+      return { delivered: true, emailConfigured: true };
+    } catch (err) {
+      logger.error('Failed to send OTP email via Brevo', { err: err.message });
+      return { delivered: false, emailConfigured: true, error: err.message };
+    }
+  }
 
   if (provider === 'smtp') {
     const smtp = getSmtpTransporter();
