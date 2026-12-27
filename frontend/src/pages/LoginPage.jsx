@@ -415,8 +415,8 @@ export function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-surface-bg">
-      {/* Left Institutional Maroon Panel */}
+    <div className="min-h-screen flex flex-col lg:flex-row bg-white lg:bg-surface-bg">
+      {/* Left Institutional Maroon Panel (Desktop) */}
       <div className="hidden lg:flex lg:w-[40%] bg-gradient-to-b from-brand-800 via-brand-700 to-brand-900 text-white px-12 py-12 flex-col justify-between">
         <div className="flex items-center gap-3.5">
           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white p-1 shadow-sm overflow-hidden">
@@ -447,33 +447,51 @@ export function LoginPage() {
 
         <div className="pt-6 border-t border-white/15 flex items-center gap-6 text-xs font-medium text-brand-100">
           <span>Apply Online</span>
-          <span className="h-1 w-1 rounded-full bg-white/40" aria-hidden="true" />
+          <span className="h-1 w-1 rounded-sm bg-white/40" aria-hidden="true" />
           <span>Warden Approval</span>
-          <span className="h-1 w-1 rounded-full bg-white/40" aria-hidden="true" />
+          <span className="h-1 w-1 rounded-sm bg-white/40" aria-hidden="true" />
           <span>QR Gate Pass</span>
         </div>
       </div>
 
-      {/* Right Auth Panel */}
-      <div className="flex-1 flex flex-col justify-center items-center px-5 py-8 sm:p-10 bg-surface-bg overflow-y-auto">
-        <div className={`w-full transition-all ${isRegisterMode && isStudentTab ? 'max-w-[520px]' : 'max-w-[400px]'}`}>
-          <div className="lg:hidden mb-6 flex items-center justify-center gap-2.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white p-1 shadow-sm ring-1 ring-surface-border overflow-hidden">
-              <img
-                src="/rgukt-logo.jpg"
-                alt="RGUKT Ongole Logo"
-                className="h-full w-full object-contain rounded-lg"
-              />
-            </div>
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-brand-700 leading-tight">
-                RGUKT Ongole
-              </p>
-              <p className="text-base font-extrabold text-slate-900 leading-tight">CampusPass</p>
-            </div>
-          </div>
+      {/* Mobile Native App Header Band */}
+      <div
+        className={`lg:hidden safe-top bg-gradient-to-b from-brand-800 via-brand-700 to-brand-900 text-white px-6 flex flex-col items-center text-center transition-all ${
+          isRegisterMode ? 'pt-5 pb-10' : 'pt-10 pb-14'
+        }`}
+      >
+        <div
+          className={`flex items-center justify-center rounded-xl bg-white p-1.5 shadow-md overflow-hidden ${
+            isRegisterMode ? 'h-12 w-12 mb-2.5' : 'h-16 w-16 mb-3.5'
+          }`}
+        >
+          <img
+            src="/rgukt-logo.jpg"
+            alt="RGUKT Ongole Logo"
+            className="h-full w-full object-contain rounded-lg"
+          />
+        </div>
+        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-100">
+          RGUKT Ongole
+        </p>
+        <h1 className={`font-extrabold tracking-tight text-white ${isRegisterMode ? 'text-xl mt-0.5' : 'text-2xl mt-1'}`}>
+          CampusPass
+        </h1>
+        {!isRegisterMode && (
+          <p className="mt-1.5 text-xs text-brand-100/90">
+            Digital Outpass Portal
+          </p>
+        )}
+      </div>
 
-          <div className="rounded-2xl border border-surface-border bg-white p-6 sm:p-8 shadow-elevated">
+      {/* Right Auth Panel (Mobile Sheet + Desktop Card) */}
+      <div className="flex-1 flex flex-col lg:justify-center lg:items-center -mt-6 lg:mt-0 rounded-t-2xl lg:rounded-none bg-white lg:bg-surface-bg overflow-y-auto safe-bottom">
+        <div
+          className={`w-full flex-1 lg:flex-none flex flex-col justify-between lg:justify-center px-5 pt-6 pb-6 lg:px-0 lg:py-10 lg:mx-auto transition-all ${
+            isRegisterMode && isStudentTab ? 'lg:max-w-[520px]' : 'lg:max-w-[420px]'
+          }`}
+        >
+          <div className="lg:rounded-2xl lg:border lg:border-surface-border bg-white lg:p-8 lg:shadow-elevated">
             {isRegisterMode ? (
               <div className="mb-5">
                 <button
@@ -494,8 +512,8 @@ export function LoginPage() {
               </div>
             ) : (
               <>
-                <div className="mb-5 text-center">
-                  <h2 className="text-xl font-bold text-slate-900 tracking-tight">
+                <div className="mb-4 lg:mb-5 lg:text-center">
+                  <h2 className="text-lg lg:text-xl font-bold text-slate-900 tracking-tight">
                     {activeTab.title}
                   </h2>
                 </div>
@@ -505,7 +523,7 @@ export function LoginPage() {
                   <div
                     role="tablist"
                     aria-label="Campus role selector"
-                    className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 mb-6"
+                    className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 mb-6 border border-slate-200/70"
                   >
                     {PRIMARY_ROLE_TABS.map(({ key, label, icon: Icon }) => {
                       const isActive = key === selectedRole;
@@ -516,13 +534,13 @@ export function LoginPage() {
                           type="button"
                           aria-selected={isActive}
                           onClick={() => switchRole(key)}
-                          className={`flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 text-xs font-semibold transition-all ${
+                          className={`flex items-center justify-center gap-1.5 rounded-lg min-h-[40px] py-2 px-2 text-xs font-semibold transition-all ${
                             isActive
                               ? 'bg-brand-700 text-white shadow-sm'
-                              : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                              : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
                           }`}
                         >
-                          <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                          <Icon className="h-4 w-4 shrink-0" strokeWidth={2} />
                           <span>{label}</span>
                         </button>
                       );
@@ -1174,7 +1192,7 @@ export function LoginPage() {
                       autoComplete="username"
                       autoCapitalize="none"
                       placeholder={activeTab.placeholder}
-                      className="input-field pl-10"
+                      className="input-field pl-10 py-2.5 text-[15px] sm:text-sm"
                       {...loginForm.register('identifier')}
                     />
                   </div>
@@ -1202,7 +1220,7 @@ export function LoginPage() {
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="current-password"
                       placeholder="Enter your password"
-                      className="input-field pl-10 pr-10"
+                      className="input-field pl-10 pr-10 py-2.5 text-[15px] sm:text-sm"
                       {...loginForm.register('password')}
                     />
                     <button
@@ -1222,7 +1240,7 @@ export function LoginPage() {
                 <button
                   type="submit"
                   disabled={loginForm.formState.isSubmitting}
-                  className="btn-primary w-full mt-1"
+                  className="btn-primary w-full py-2.5 text-sm font-semibold mt-2"
                 >
                   {loginForm.formState.isSubmitting ? (
                     <>
@@ -1272,7 +1290,7 @@ export function LoginPage() {
             )}
           </div>
 
-          <div className="mt-4 flex items-center justify-center gap-4 text-[11px] text-surface-muted">
+          <div className="mt-6 lg:mt-4 pt-3 lg:pt-0 flex items-center justify-center gap-4 text-[11px] text-surface-muted">
             <Link to="/privacy" className="hover:text-brand-700 hover:underline">
               Privacy Policy
             </Link>
