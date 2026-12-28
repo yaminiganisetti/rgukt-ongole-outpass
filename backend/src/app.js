@@ -65,18 +65,27 @@ function createApp({ prisma }) {
     next();
   });
 
-  app.use(
-    cors({
-      origin(origin, callback) {
-        if (!origin) return callback(null, true);
-        if (env.corsOrigins.includes(origin)) return callback(null, true);
-        return callback(new AppError(403, 'CORS_DENIED', 'Origin is not permitted by CORS policy'));
-      },
-      credentials: true,
-      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
-    })
-  );
+  const corsMiddleware = cors({
+    origin(origin, callback) {
+      if (!origin) return callback(null, true);
+      if (env.corsOrigins.includes(origin)) return callback(null, true);
+      return callback(new AppError(403, 'CORS_DENIED', 'Origin is not permitted by CORS policy'));
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
+  });
+  app.use((req, res, next) => {
+    // Google Identity Services ux_mode='redirect' submits a cross-site HTML form POST
+    // from Origin: https://accounts.google.com (no CORS headers needed; token is verified server-side).
+    if (req.method === 'POST' && req.path === '/api/auth/google-redirect') {
+      const origin = req.headers.origin;
+      if (!origin || origin === 'https://accounts.google.com' || origin === 'null' || env.corsOrigins.includes(origin)) {
+        return next();
+      }
+    }
+    return corsMiddleware(req, res, next);
+  });
   app.use(express.json({ limit: '5mb' }));
   app.use(express.urlencoded({ extended: false, limit: '1mb' }));
   app.use(cookieParser());
