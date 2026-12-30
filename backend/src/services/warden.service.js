@@ -46,6 +46,24 @@ function escapeCsvCell(value) {
   return str;
 }
 
+function formatCsvDateTimeIST(dateValue) {
+  if (!dateValue) return '';
+  const d = new Date(dateValue);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  })
+    .format(d)
+    .replace(',', '');
+}
+
 function createWardenService(prisma, auditService, notificationService) {
   async function getWardenScope(userId) {
     const staff = await prisma.staff.findUnique({
@@ -971,11 +989,11 @@ function createWardenService(prisma, auditService, notificationService) {
       'Destination',
       'Status',
       'Emergency Override',
-      'Departure (UTC)',
-      'Expected Return (UTC)',
+      'Departure (IST)',
+      'Expected Return (IST)',
       'Pass Code',
-      'Actual Exit (UTC)',
-      'Actual Return (UTC)',
+      'Actual Exit (IST)',
+      'Actual Return (IST)',
     ];
 
     const lines = [headers.map(escapeCsvCell).join(',')];
@@ -991,11 +1009,11 @@ function createWardenService(prisma, auditService, notificationService) {
           r.destination,
           r.status,
           r.emergencyOverride ? 'YES' : 'NO',
-          r.departureAt?.toISOString?.() || '',
-          r.expectedReturnAt?.toISOString?.() || '',
+          formatCsvDateTimeIST(r.departureAt),
+          formatCsvDateTimeIST(r.expectedReturnAt),
           r.digitalPass?.passCode || '',
-          r.digitalPass?.exitedAt?.toISOString?.() || '',
-          r.digitalPass?.enteredAt?.toISOString?.() || '',
+          formatCsvDateTimeIST(r.digitalPass?.exitedAt),
+          formatCsvDateTimeIST(r.digitalPass?.enteredAt),
         ]
           .map(escapeCsvCell)
           .join(',')
@@ -1003,7 +1021,7 @@ function createWardenService(prisma, auditService, notificationService) {
     }
 
     return {
-      csv: lines.join('\r\n'),
+      csv: `\uFEFF${lines.join('\r\n')}`,
       count: rows.length,
     };
   }

@@ -21,25 +21,55 @@ export function WardenReportsPage() {
     try {
       const params = { scope };
       if (category) params.category = category;
-      if (from) params.from = new Date(from).toISOString();
-      if (to) params.to = new Date(`${to}T23:59:59.999Z`).toISOString();
+      if (from) params.from = new Date(`${from}T00:00:00.000+05:30`).toISOString();
+      if (to) params.to = new Date(`${to}T23:59:59.999+05:30`).toISOString();
 
       const res = await api.get('/warden/reports/export', {
         params,
-        responseType: 'blob',
+        responseType: 'text',
       });
-      const blob = new Blob([res.data], { type: 'text/csv;charset=utf-8;' });
+      const csvText = typeof res.data === 'string' ? res.data : String(res.data || '');
+      const csvWithBom = csvText.startsWith('\uFEFF') ? csvText : `\uFEFF${csvText}`;
+      const filename = `campuspass-warden-report-${new Date().toISOString().slice(0, 10)}.csv`;
+
+      const nativeExport = window.Capacitor?.Plugins?.NativeFileExport;
+      if (nativeExport && typeof nativeExport.saveCsv === 'function') {
+        const result = await nativeExport.saveCsv({
+          filename,
+          content: csvWithBom,
+          mimeType: 'text/csv',
+        });
+        setSuccess(
+          result?.location === 'Share menu'
+            ? `Opened share menu for ${filename}.`
+            : `Saved ${filename} to your phone's Downloads folder.`
+        );
+        return;
+      }
+
+      const blob = new Blob([csvWithBom], { type: 'text/csv;charset=utf-8;' });
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `campuspass-warden-report-${new Date().toISOString().slice(0, 10)}.csv`;
+      link.download = filename;
       document.body.appendChild(link);
       link.click();
       link.remove();
-      window.URL.revokeObjectURL(url);
-      setSuccess('CSV report downloaded.');
+      setTimeout(() => window.URL.revokeObjectURL(url), 2000);
+      setSuccess(`Downloaded ${filename}.`);
     } catch (err) {
-      setError(extractApiError(err, 'Unable to export report.'));
+      let msg = err?.message || 'Unable to export report.';
+      if (typeof err?.response?.data === 'string') {
+        try {
+          const parsed = JSON.parse(err.response.data);
+          if (parsed?.error?.message) msg = parsed.error.message;
+        } catch {
+          msg = extractApiError(err, 'Unable to export report.');
+        }
+      } else {
+        msg = extractApiError(err, 'Unable to export report.');
+      }
+      setError(msg);
     } finally {
       setDownloading(false);
     }
